@@ -3,7 +3,6 @@
 
   var PFS = root.PFS = root.PFS || {};
 
-  // Self-contained factory: safe to serialize via .toString() into a Blob Web Worker.
   function createRngModule() {
     function getCryptoSeed() {
       try {
@@ -62,7 +61,6 @@
       };
     }
 
-    // Bounded heavy-tail shock inspired by Cauchy distribution
     function sampleShock(rng, probability, scale, cap) {
       if (rng() >= probability) return 0;
       var u = rng();

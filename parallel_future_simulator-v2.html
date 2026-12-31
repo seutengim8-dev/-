@@ -1,0 +1,2165 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>미래 사건 기록 시뮬레이터 v2 (오프라인)</title>
+<style>
+  :root {
+    --bg: #0b1120; --panel: #111827; --card: #162033; --border: #263449;
+    --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8;
+    --pos: #34d399; --neg: #f87171; --neu: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 16px 56px; font-family: system-ui, 'Pretendard', 'Malgun Gothic', sans-serif; background: var(--bg); color: var(--text); line-height: 1.55; }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: -0.02em; }
+  .sub { margin: 0 0 18px; font-size: 13px; color: var(--muted); }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+  textarea, select, input[type="number"], input[type="text"] {
+    width: 100%; background: #0f172a; color: var(--text); border: 1px solid #334155;
+    border-radius: 8px; padding: 9px 11px; font-family: inherit; font-size: 14px;
+  }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+  @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+  .checks { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; font-size: 13px; color: #cbd5e1; }
+  .checks label { display: flex; align-items: center; gap: 6px; margin: 0; cursor: pointer; font-size: 13px; color: #cbd5e1; }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; align-items: center; }
+  button {
+    padding: 9px 16px; border: 0; border-radius: 8px; background: var(--accent); color: #082f49;
+    font-weight: 700; font-size: 13px; cursor: pointer;
+  }
+  button.sec { background: #263449; color: var(--text); font-weight: 600; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .status { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .bar-wrap { height: 6px; background: #1e293b; border-radius: 99px; overflow: hidden; margin-top: 8px; display: none; }
+  .bar { height: 100%; width: 0%; background: var(--accent); transition: width 0.08s linear; }
+  .meta-box { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; font-size: 13px; }
+  @media (max-width: 640px) { .meta-box { grid-template-columns: 1fr; } }
+  .meta-item { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+  .meta-item strong { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+  .toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+  .pill-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill { padding: 5px 10px; font-size: 12px; border-radius: 99px; background: #1e293b; color: #cbd5e1; border: 1px solid #334155; cursor: pointer; }
+  .pill.on { background: var(--accent); color: #082f49; border-color: var(--accent); font-weight: 700; }
+  .year-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+  .year-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; border-bottom: 1px solid #263449; padding-bottom: 6px; margin-bottom: 8px; }
+  .year-title { font-weight: 700; font-size: 15px; }
+  .year-sum { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+  .ev-row { display: grid; grid-template-columns: 118px 72px 1fr; gap: 8px; padding: 7px 0; border-top: 1px dashed #243247; font-size: 14px; align-items: baseline; }
+  .ev-row:first-of-type { border-top: 0; }
+  @media (max-width: 640px) { .ev-row { grid-template-columns: 1fr; gap: 2px; } }
+  .ev-date { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; color: #cbd5e1; }
+  .ev-badge { font-size: 11px; font-weight: 700; text-align: center; padding: 2px 6px; border-radius: 5px; display: inline-block; width: fit-content; }
+  .tone-pos { background: rgba(52,211,153,0.14); color: var(--pos); }
+  .tone-neg { background: rgba(248,113,113,0.14); color: var(--neg); }
+  .tone-neu { background: rgba(251,191,36,0.14); color: var(--neu); }
+  .ev-text { color: #f1f5f9; word-break: keep-all; }
+  .sev-3 { color: #fde68a; font-weight: 700; font-size: 11px; margin-left: 5px; }
+  .disclaimer { font-size: 11.5px; color: #64748b; margin-top: 16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>미래 사건 기록 시뮬레이터 v2</h1>
+  <p class="sub">100% 오프라인 · API 키 없음 · 상태 머신 기반 확정 사건 로그 (소설·잡무·모호 표현·날짜 중복 배제)</p>
+
+  <div class="panel">
+    <label for="bio">자기소개 (성격, 하는 일, 습관, 고민 자유 입력)</label>
+    <textarea id="bio" rows="3">29세 백엔드 개발자. 야근이 가끔 있지만 운동은 꾸준히 하고 있음. 이직을 고민 중이고 비상금을 모으는 중이다.</textarea>
+
+    <div class="grid">
+      <div>
+        <label for="stage">현재 신분</label>
+        <select id="stage">
+          <option value="">자동 감지</option>
+          <option value="teen">중·고등학생</option>
+          <option value="student">대학생·대학원생</option>
+          <option value="jobseek">취업준비생</option>
+          <option value="worker">직장인</option>
+          <option value="business">프리랜서·사업가</option>
+        </select>
+      </div>
+      <div>
+        <label for="age">현재 나이 (선택)</label>
+        <input id="age" type="number" min="13" max="85" placeholder="비우면 자동 감지" />
+      </div>
+      <div>
+        <label for="days">시뮬레이션 기간</label>
+        <select id="days">
+          <option value="365">1년 (월별)</option>
+          <option value="1095">3년 (연도별)</option>
+          <option value="1825" selected>5년 (연도별)</option>
+          <option value="3650">10년 (연도별)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div>
+        <label for="runs">몬테카를로 횟수</label>
+        <select id="runs">
+          <option value="100000">10만 회 (빠름)</option>
+          <option value="1000000" selected>100만 회</option>
+        </select>
+      </div>
+      <div>
+        <label for="seed">시드 고정 (선택 · 재현용)</label>
+        <input id="seed" type="text" placeholder="비우면 매번 무작위" />
+      </div>
+      <div>
+        <label for="viewMode">결과 보기</label>
+        <select id="viewMode">
+          <option value="grouped" selected>연도·월별 요약 + 사건</option>
+          <option value="flat">날짜순 사건 기록만</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="checks">
+      <label><input id="chkRel" type="checkbox" /> 현재 연애 중</label>
+      <label><input id="chkMar" type="checkbox" /> 기혼</label>
+      <label><input id="chkSolo" type="checkbox" /> 자취·독립 거주</label>
+      <label><input id="chkLic" type="checkbox" /> 운전면허 보유</label>
+      <label><input id="chkDebt" type="checkbox" /> 상환 중인 대출 있음</label>
+    </div>
+
+    <div class="btns">
+      <button id="runBtn">100만 회 시뮬레이션 실행</button>
+      <button id="rerunBtn" class="sec" disabled>다른 세계선 뽑기</button>
+      <button id="copyBtn" class="sec" disabled>결과 복사</button>
+      <button id="csvBtn" class="sec" disabled>CSV 저장</button>
+      <button id="txtBtn" class="sec" disabled>TXT 저장</button>
+    </div>
+
+    <div class="bar-wrap" id="barWrap"><div class="bar" id="bar"></div></div>
+    <div id="status" class="status">대기 중</div>
+  </div>
+
+  <div id="resultPanel" class="panel" style="display:none;">
+    <div id="metaBox" class="meta-box"></div>
+    <div class="toolbar">
+      <div class="pill-row" id="filterRow">
+        <span class="pill on" data-axis="all">전체</span>
+        <span class="pill" data-axis="work">일·학업</span>
+        <span class="pill" data-axis="finance">재정</span>
+        <span class="pill" data-axis="relation">관계</span>
+        <span class="pill" data-axis="health">건강·생활</span>
+      </div>
+    </div>
+    <div id="timelineOut"></div>
+  </div>
+
+  <p class="disclaimer">※ 브라우저 내부 수치 시뮬레이션으로 생성한 가상 사건 로그이며 실제 미래 예언이나 사실 보증이 아닙니다.</p>
+</div>
+
+<script>
+/* ../src/core/01-config.js */
+(function (root) {
+  'use strict';
+
+  var PFS = root.PFS = root.PFS || {};
+
+  var AXES = [
+    { id: 'work', label: '일·학업', index: 0 },
+    { id: 'finance', label: '재정', index: 1 },
+    { id: 'relation', label: '관계', index: 2 },
+    { id: 'health', label: '건강·생활', index: 3 }
+  ];
+
+  var STAGES = [
+    { id: 'teen', label: '중·고등학생' },
+    { id: 'student', label: '대학생·대학원생' },
+    { id: 'jobseek', label: '취업준비생' },
+    { id: 'worker', label: '직장인' },
+    { id: 'business', label: '프리랜서·사업가' }
+  ];
+
+  var DEFAULT_SIM = {
+    totalRuns: 1000000,
+    chunkSize: 40000,
+    stepsPerYear: 12,
+    substepsPerPeriod: 4,
+    histBins: 40,
+    maxWorkers: 4,
+    minRunsPerWorker: 100000
+  };
+
+  var RESOLUTION_RULES = {
+    weekMaxDays: 45,
+    monthMaxMonths: 18,
+    toggleMinMonths: 13,
+    toggleMaxMonths: 36
+  };
+
+  var BANNED_POETIC_WORDS = [
+    '입김', '여운', '파동', '궤도', '매듭', '조용히', '창밖',
+    '한 정거장', '뒤를 돌아보며', '흩어지는 오후', '조용한 확인',
+    '말을 걸어오는', '결이 비슷한', '숨을 쉴 수 있는'
+  ];
+
+  var BANNED_TRIVIAL_PHRASES = [
+    '카드 1장', '카드를 해지', '가계부', '영수증', '캘린더에', '폴더·파일',
+    '유통기한', '구독·요금제', '주간 합산', '모임 참여 횟수', '연락처를 정리',
+    '알림 시간을', '집안일과 세탁', '책상 높이를', '장보기를', '안내 사항을 확인',
+    '메신저 그룹을 정리', '주말 중 하루를 비워'
+  ];
+
+  var BANNED_VAGUE_SUBSTRINGS = [
+    '또는', '혹은', '1~2회', '1~2개', '외부 관계자', '가까운 지인',
+    '큰 금액의 예정', '예상 못한 제안', '누군가', '어딘가', '「', '」'
+  ];
+
+  var ADULT_ONLY_KEYWORDS = [
+    '퇴사', '권고사직', '이직 계약', '결혼식', '혼인신고', '전세 계약', '월세 계약',
+    '주택 청약', '준중형 승용차', '법인 전환', '사업자등록', '세무조사'
+  ];
+
+  var STOPWORDS = {
+    '나는': 1, '저는': 1, '내가': 1, '제가': 1, '지금': 1, '요즘': 1, '최근': 1,
+    '계속': 1, '조금': 1, '많이': 1, '아주': 1, '정말': 1, '진짜': 1, '그냥': 1,
+    '원래': 1, '아직': 1, '현재': 1, '앞으로': 1, '미래': 1, '생각': 1, '마음': 1,
+    '사람': 1, '성격': 1, '생활': 1, '하루': 1, '시간': 1, '정도': 1, '때문': 1
+  };
+
+  var NEGATION_TOKENS = [
+    '안 ', '않', '없', '못 ', '못하', '그만', '중단', '포기', '쉬고', '끊', '멀리', '아니'
+  ];
+
+  var VERIFIED_TOPIC_LEXICON = [
+    { key: 'dev', label: '소프트웨어 개발', match: ['개발자', '백엔드', '프론트엔드', '프론트', '풀스택', '코딩', '프로그래밍', '파이썬', '자바', '서버'] },
+    { key: 'design', label: '디자인', match: ['디자이너', '디자인', 'ui', 'ux', '일러스트', '영상편집', '브랜딩', '그래픽'] },
+    { key: 'business', label: '사업·창업', match: ['창업', '사업', '스타트업', '자영업', '쇼핑몰', '외주', '프리랜서', '매장'] },
+    { key: 'student', label: '학업·전공', match: ['대학생', '고등학생', '중학생', '대학원', '전공', '논문', '수능', '편입', '유학', '학점'] },
+    { key: 'jobseek', label: '취업·이직', match: ['취준', '취업', '이직', '면접', '공시', '공무원', '자격증', '인턴', '퇴사'] },
+    { key: 'finance', label: '자산·재무', match: ['주식', 'etf', '코인', '저축', '적금', '부동산', '청약', '전세', '대출', '부채', '빚'] },
+    { key: 'health', label: '건강·체력', match: ['헬스', '러닝', '수영', '다이어트', '식단', '허리', '디스크', '불면', '수술', '치료'] },
+    { key: 'writing', label: '집필·출판', match: ['글쓰기', '작가', '블로그', '뉴스레터', '출판', '번역', '에디터', '기자'] },
+    { key: 'moving', label: '주거·이사', match: ['이사', '자취', '독립', '해외', '이민', '워홀', '지방'] },
+    { key: 'family', label: '결혼·가족', match: ['결혼', '연애', '육아', '출산', '자녀', '부모님', '반려견', '반려묘'] }
+  ];
+
+  var DOMAIN_RULES = [
+    { key: 'dev', label: '개발·IT', keywords: ['개발', '코딩', '프로그래밍', '백엔드', '프론트', '풀스택', '엔지니어', '데이터', '소프트웨어', '서버', '파이썬', '자바'] },
+    { key: 'design', label: '디자인·창작', keywords: ['디자인', '디자이너', 'ui', 'ux', '일러스트', '영상', '편집', '브랜딩', '그래픽', '3d', '그림', '사진'] },
+    { key: 'business', label: '사업·창업', keywords: ['창업', '사업', '스타트업', '자영업', '대표', '프리랜서', '외주', '매장', '쇼핑몰', '수익화'] },
+    { key: 'student', label: '학생·학업', keywords: ['학생', '대학생', '고등학생', '중학생', '대학원', '전공', '논문', '졸업', '학점', '수능', '유학', '학교'] },
+    { key: 'jobseek', label: '취업·이직', keywords: ['취준', '취업', '이직', '면접', '서류', '자격증', '공시', '공무원', '포트폴리오', '인턴', '채용', '퇴사'] },
+    { key: 'finance', label: '재정·투자', keywords: ['투자', '주식', 'etf', '코인', '저축', '예금', '적금', '부동산', '대출', '빚', '부채', '학자금', '연봉', '월급'] },
+    { key: 'health', label: '건강·운동', keywords: ['운동', '헬스', '러닝', '수영', '다이어트', '식단', '수면', '체력', '병원', '허리', '치료', '금연'] },
+    { key: 'writing', label: '글쓰기·지식', keywords: ['글쓰기', '작가', '블로그', '뉴스레터', '출판', '책', '독서', '번역', '기자', '에디터'] },
+    { key: 'moving', label: '주거·이동', keywords: ['이사', '자취', '전세', '월세', '매수', '청약', '해외', '이민', '워홀', '출장', '독립'] },
+    { key: 'family', label: '가족·관계', keywords: ['가족', '부모님', '결혼', '연애', '육아', '출산', '자녀', '동거', '돌봄', '반려견', '반려동물', '남자친구', '여자친구'] }
+  ];
+
+  var LATENT_RULES = [
+    { axis: 'inertia', pos: ['꾸준', '성실', '루틴', '매일', '계획', '규칙', '안정', '절약', '저축', '장기'], neg: ['즉흥', '변덕', '미루', '중단', '포기', '불규칙', '퇴사'] },
+    { axis: 'volatility', pos: ['도전', '창업', '투자', '코인', '스타트업', '이직', '해외', '모험', '프리랜서', '급변'], neg: ['안정', '공무원', '안전', '보수', '예금', '적금', '현상유지'] },
+    { axis: 'momentum', pos: ['공부', '성장', '개발', '운동', '자격증', '준비', '실행', '집중', '성과', '승진', '부업', '프로젝트'], neg: ['무기력', '번아웃', '지침', '포기', '정체', '쉬고', '방황', '막막', '우울'] },
+    { axis: 'coupling', pos: ['함께', '팀', '동료', '모임', '스터디', '인맥', '멘토', '협업', '가족', '연애', '결혼'], neg: ['혼자', '독립', '개인', '내향', '단독', '1인'] },
+    { axis: 'slack', pos: ['여유', '저축', '예금', '흑자', '체력', '운동', '건강', '숙면', '비상금'], neg: ['빚', '대출', '부채', '적자', '수면부족', '야근', '과로', '촉박', '압박', '아프'] },
+    { axis: 'sensitivity', pos: ['예민', '불안', '걱정', '스트레스', '긴장', '완벽주의', '조급', '야근', '피로'], neg: ['무던', '느긋', '침착', '회복', '단단', '낙관', '멘탈'] },
+    { axis: 'entropyHint', pos: ['변화', '고민', '전환', '미정', '복잡', '겹침', '갈등', '선택', '변수', '불확실'], neg: ['단순', '일관', '고정', '명확', '정해짐', '예측', '반복'] }
+  ];
+
+  PFS.config = Object.freeze({
+    VERSION: '2.0.0',
+    AXES: AXES,
+    STAGES: STAGES,
+    DEFAULT_SIM: DEFAULT_SIM,
+    RESOLUTION_RULES: RESOLUTION_RULES,
+    BANNED_POETIC_WORDS: BANNED_POETIC_WORDS,
+    BANNED_TRIVIAL_PHRASES: BANNED_TRIVIAL_PHRASES,
+    BANNED_VAGUE_SUBSTRINGS: BANNED_VAGUE_SUBSTRINGS,
+    ADULT_ONLY_KEYWORDS: ADULT_ONLY_KEYWORDS,
+    STOPWORDS: STOPWORDS,
+    NEGATION_TOKENS: NEGATION_TOKENS,
+    VERIFIED_TOPIC_LEXICON: VERIFIED_TOPIC_LEXICON,
+    DOMAIN_RULES: DOMAIN_RULES,
+    LATENT_RULES: LATENT_RULES
+  });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* ../src/core/02-rng.js */
+(function (root) {
+  'use strict';
+
+  var PFS = root.PFS = root.PFS || {};
+
+  function createRngModule() {
+    function getCryptoSeed() {
+      try {
+        if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+          var buf = new Uint32Array(1);
+          crypto.getRandomValues(buf);
+          if (buf[0] !== 0) return buf[0] >>> 0;
+        }
+      } catch (_) {}
+      var t = Date.now() & 0xffffffff;
+      var r = Math.floor(Math.random() * 0xffffffff);
+      return ((t ^ Math.imul(r, 0x45d9f3b)) >>> 0) || 0x9e3779b9;
+    }
+
+    function hashString(str) {
+      var s = String(str || '');
+      var h = 2166136261 >>> 0;
+      for (var i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+      return h >>> 0;
+    }
+
+    function mixSeed(a, b) {
+      var h = (a ^ Math.imul((b + 0x9e3779b9) | 0, 0x85ebca6b)) >>> 0;
+      h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+      return (h ^ (h >>> 16)) >>> 0;
+    }
+
+    function mulberry32(seed) {
+      var state = seed >>> 0;
+      return function next() {
+        state = (state + 0x6d2b79f5) | 0;
+        var t = Math.imul(state ^ (state >>> 15), 1 | state);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function createNormal(rng) {
+      var hasSpare = false;
+      var spare = 0;
+      return function normal() {
+        if (hasSpare) {
+          hasSpare = false;
+          return spare;
+        }
+        var u1 = rng();
+        if (u1 < 1e-12) u1 = 1e-12;
+        var u2 = rng();
+        var mag = Math.sqrt(-2.0 * Math.log(u1));
+        spare = mag * Math.sin(6.283185307179586 * u2);
+        hasSpare = true;
+        return mag * Math.cos(6.283185307179586 * u2);
+      };
+    }
+
+    function sampleShock(rng, probability, scale, cap) {
+      if (rng() >= probability) return 0;
+      var u = rng();
+      if (u < 0.002) u = 0.002;
+      if (u > 0.998) u = 0.998;
+      var raw = Math.tan(Math.PI * (u - 0.5)) * scale;
+      var lim = cap > 0 ? cap : 2.5;
+      if (raw > lim) return lim;
+      if (raw < -lim) return -lim;
+      return raw;
+    }
+
+    function randInt(rng, minInclusive, maxInclusive) {
+      var lo = Math.floor(minInclusive);
+      var hi = Math.floor(maxInclusive);
+      if (hi <= lo) return lo;
+      return lo + Math.floor(rng() * (hi - lo + 1));
+    }
+
+    function pick(rng, list) {
+      if (!list || !list.length) return null;
+      return list[Math.floor(rng() * list.length)];
+    }
+
+    return {
+      getCryptoSeed: getCryptoSeed,
+      hashString: hashString,
+      mixSeed: mixSeed,
+      mulberry32: mulberry32,
+      createNormal: createNormal,
+      sampleShock: sampleShock,
+      randInt: randInt,
+      pick: pick
+    };
+  }
+
+  var api = createRngModule();
+  api.factory = createRngModule;
+  PFS.rng = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* ../src/core/03-josa.js */
+(function (root) {
+  'use strict';
+
+  var PFS = root.PFS = root.PFS || {};
+
+  var DIGIT_BATCHIM = [true, true, false, true, false, false, true, true, true, false];
+  var DIGIT_RIEUL = [false, true, false, false, false, false, false, true, true, false];
+  var ALPHA_BATCHIM = { l: true, m: true, n: true, r: true };
+  var ALPHA_RIEUL = { l: true, r: true };
+
+  function stripTrailingDecor(text) {
+    var s = String(text || '').trim();
+    if (/[)\]]$/.test(s)) {
+      var stripped = s.replace(/\s*[(\[][^()\[\]]*[)\]]$/, '').trim();
+      if (stripped) s = stripped;
+    }
+    return s.replace(/[\s"'`’”」』〉》.,!?…~]+$/g, '');
+  }
+
+  function inspectEnd(word) {
+    var s = stripTrailingDecor(word);
+    if (!s) return { hasBatchim: false, isRieul: false, known: false };
+
+    var ch = s.charAt(s.length - 1);
+    var code = s.charCodeAt(s.length - 1);
+
+    if (code >= 0xac00 && code <= 0xd7a3) {
+      var jong = (code - 0xac00) % 28;
+      return { hasBatchim: jong !== 0, isRieul: jong === 8, known: true };
+    }
+    if (ch >= '0' && ch <= '9') {
+      var d = ch.charCodeAt(0) - 48;
+      return { hasBatchim: DIGIT_BATCHIM[d], isRieul: DIGIT_RIEUL[d], known: true };
+    }
+    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
+      var lower = ch.toLowerCase();
+      return { hasBatchim: Boolean(ALPHA_BATCHIM[lower]), isRieul: Boolean(ALPHA_RIEUL[lower]), known: true };
+    }
+    return { hasBatchim: false, isRieul: false, known: false };
+  }
+
+  var PAIRS = {
+    '은/는': ['은', '는'],
+    '는/은': ['은', '는'],
+    '이/가': ['이', '가'],
+    '가/이': ['이', '가'],
+    '을/를': ['을', '를'],
+    '를/을': ['을', '를'],
+    '과/와': ['과', '와'],
+    '와/과': ['과', '와'],
+    '아/야': ['아', '야'],
+    '야/아': ['아', '야'],
+    '이라/라': ['이라', '라'],
+    '으로/로': ['으로', '로'],
+    '로/으로': ['으로', '로']
+  };
+
+  function pick(word, pairKey) {
+    var pair = PAIRS[pairKey];
+    if (!pair) return '';
+    var info = inspectEnd(word);
+    if (!info.known) return pair[0];
+    if (pairKey === '으로/로' || pairKey === '로/으로') {
+      return (!info.hasBatchim || info.isRieul) ? '로' : '으로';
+    }
+    return info.hasBatchim ? pair[0] : pair[1];
+  }
+
+  function attach(word, pairKey) {
+    var w = String(word || '').trim();
+    if (!w) return '';
+    return w + pick(w, pairKey);
+  }
+
+  function formatComma(num) {
+    return Math.round(Number(num) || 0).toLocaleString('ko-KR');
+  }
+
+  function formatKRW(manWon) {
+    var val = Math.round(Number(manWon) || 0);
+    if (val >= 10000) {
+      var eok = Math.floor(val / 10000);
+      var rem = val % 10000;
+      if (rem === 0) return eok + '억 원';
+      return eok + '억 ' + formatComma(rem) + '만 원';
+    }
+    return formatComma(val) + '만 원';
+  }
+
+  function formatDateKo(dateObj) {
+    if (!dateObj || typeof dateObj.getFullYear !== 'function') return '';
+    return dateObj.getFullYear() + '년 ' + (dateObj.getMonth() + 1) + '월 ' + dateObj.getDate() + '일';
+  }
+
+  function formatMonthKo(dateObj) {
+    if (!dateObj || typeof dateObj.getFullYear !== 'function') return '';
+    return dateObj.getFullYear() + '년 ' + (dateObj.getMonth() + 1) + '월';
+  }
+
+  function formatMonthDayKey(dateObj) {
+    if (!dateObj || typeof dateObj.getFullYear !== 'function') return '';
+    return (dateObj.getMonth() + 1) + '-' + dateObj.getDate();
+  }
+
+  PFS.josa = Object.freeze({
+    inspectEnd: inspectEnd,
+    pick: pick,
+    attach: attach,
+    formatComma: formatComma,
+    formatKRW: formatKRW,
+    formatDateKo: formatDateKo,
+    formatMonthKo: formatMonthKo,
+    formatMonthDayKey: formatMonthDayKey
+  });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* ../src/logic/04-profiler.js */
+(function (root) {
+  'use strict';
+
+  var PFS = root.PFS = root.PFS || {};
+  if (!PFS.config || !PFS.rng) {
+    throw new Error('[PFS.profiler] 01-config.js, 02-rng.js가 먼저 로드되어야 합니다.');
+  }
+
+  var cfg = PFS.config;
+  var rng = PFS.rng;
+
+  function clamp01(v) {
+    return v < 0.05 ? 0.05 : (v > 0.95 ? 0.95 : v);
+  }
+
+  function hasNegationNear(lowerText, matchIndex) {
+    var preStart = Math.max(0, matchIndex - 8);
+    var postEnd = Math.min(lowerText.length, matchIndex + 10);
+    var pre = lowerText.slice(preStart, matchIndex);
+    var post = lowerText.slice(matchIndex, postEnd);
+
+    for (var i = 0; i < cfg.NEGATION_TOKENS.length; i++) {
+      if (pre.indexOf(cfg.NEGATION_TOKENS[i]) !== -1) return true;
+    }
+    return /(?:안\s*함|안\s*해|하지\s*않|않고|않음|없음|없다|없어|못함|못해|그만둠|중단함|아님|아니)/.test(post);
+  }
+
+  function extractAge(text, manualAge) {
+    if (manualAge !== undefined && manualAge !== null && String(manualAge).trim() !== '') {
+      var mNum = parseInt(manualAge, 10);
+      if (Number.isFinite(mNum) && mNum >= 13 && mNum <= 85) return mNum;
+    }
+    var s = String(text || '');
+    var m1 = s.match(/(?:만\s*)?(\d{1,2})\s*(?:세|살)/);
+    if (m1) {
+      var n = parseInt(m1[1], 10);
+      if (n >= 13 && n <= 85) return n;
+    }
+    if (/고3|고등\s*3/.test(s)) return 19;
+    if (/고2|고등\s*2/.test(s)) return 18;
+    if (/고1|고등\s*1/.test(s)) return 17;
+    if (/중3|중학\s*3/.test(s)) return 16;
+    if (/중2|중학\s*2/.test(s)) return 15;
+    if (/중1|중학\s*1/.test(s)) return 14;
+    if (/고등학생/.test(s)) return 17;
+    if (/중학생/.test(s)) return 15;
+    if (/대학생|학부생/.test(s)) return 22;
+    if (/대학원생/.test(s)) return 26;
+    return 29;
+  }
+
+  function detectStage(lowerText, age, manualStage) {
+    var allowed = { teen: 1, student: 1, jobseek: 1, worker: 1, business: 1 };
+    if (manualStage && allowed[manualStage]) return manualStage;
+
+    if (age <= 18 || /(중학생|고등학생|중[123]|고[123]|수능 준비)/.test(lowerText)) {
+      return 'teen';
+    }
+    if (/(대학원|학부|대학생|휴학생|재학생|졸업 예정|졸업반)/.test(lowerText)) {
+      return 'student';
+    }
+    if (/(창업|사업가|자영업|대표|프리랜서|1인 기업|매장 운영|쇼핑몰 운영)/.test(lowerText)) {
+      return 'business';
+    }
+    if (/(취준|취업 준비|백수|구직|공시생|수험생|무직)/.test(lowerText) && !/(직장인|재직|회사원|근무 중)/.test(lowerText)) {
+      return 'jobseek';
+    }
+    if (/(직장인|회사원|개발자|엔지니어|디자이너|마케터|매니저|재직|근무|출근|연봉|대리|과장|팀장|선생님|교사|간호사|공무원)/.test(lowerText)) {
+      return 'worker';
+    }
+    if (age <= 23) return 'student';
+    if (age <= 26) return 'jobseek';
+    return 'worker';
+  }
+
+  function inferInitialFlags(lowerText, stage, age, manualFlags) {
+    var mf = manualFlags || {};
+    var isTeen = stage === 'teen';
+    var isStudent = stage === 'student';
+
+    var hasJob = (stage === 'worker' || stage === 'business');
+    if (isTeen) hasJob = false;
+
+    var inRelationship = false;
+    if (typeof mf.inRelationship === 'boolean') {
+      inRelationship = mf.inRelationship;
+    } else if (!isTeen && /(연애 중|여자친구|남자친구|애인|교제 중|동거 중|예비신부|예비신랑)/.test(lowerText)) {
+      var relIdx = lowerText.search(/(연애 중|여자친구|남자친구|애인|교제 중)/);
+      inRelationship = relIdx === -1 || !hasNegationNear(lowerText, relIdx);
+    }
+
+    var isMarried = false;
+    if (typeof mf.isMarried === 'boolean') {
+      isMarried = mf.isMarried;
+    } else if (age >= 23 && /(기혼|결혼했|남편|아내|배우자|유부)/.test(lowerText)) {
+      var marIdx = lowerText.search(/(기혼|결혼했|남편|아내|배우자)/);
+      isMarried = marIdx === -1 || !hasNegationNear(lowerText, marIdx);
+    }
+    if (isMarried) inRelationship = true;
+
+    var livesAlone = false;
+    if (typeof mf.livesAlone === 'boolean') {
+      livesAlone = mf.livesAlone;
+    } else if (!isTeen && /(자취|혼자 살|원룸|오피스텔|독립했|1인 가구)/.test(lowerText)) {
+      livesAlone = true;
+    }
+
+    var hasLicense = false;
+    if (typeof mf.hasLicense === 'boolean') {
+      hasLicense = mf.hasLicense;
+    } else if (age >= 19 && /(운전면허|자차|운전하|차량|승용차|출퇴근 차)/.test(lowerText)) {
+      hasLicense = true;
+    }
+
+    var hasCar = Boolean(mf.hasCar) || (age >= 20 && /(자차|내 차|승용차 보유|차 샀|차량 보유)/.test(lowerText));
+    if (hasCar) hasLicense = true;
+
+    var hasDebt = false;
+    if (typeof mf.hasDebt === 'boolean') {
+      hasDebt = mf.hasDebt;
+    } else if (/(대출|빚|부채|학자금|할부 상환|마이너스통장)/.test(lowerText)) {
+      var debtIdx = lowerText.search(/(대출|빚|부채|학자금)/);
+      hasDebt = debtIdx === -1 || !hasNegationNear(lowerText, debtIdx);
+    }
+
+    var ownsHome = Boolean(mf.ownsHome) || (age >= 25 && /(자가|내 집|집을 샀|아파트 매수|분양 받)/.test(lowerText));
+    var hasPet = Boolean(mf.hasPet) || /(반려견|반려묘|강아지 키|고양이 키)/.test(lowerText);
+
+    return {
+      isTeen: isTeen,
+      isStudent: isStudent,
+      hasJob: hasJob,
+      inBusiness: stage === 'business',
+      inRelationship: inRelationship,
+      isMarried: isMarried,
+      livesAlone: livesAlone,
+      hasLicense: hasLicense,
+      hasCar: hasCar,
+      hasDebt: hasDebt,
+      ownsHome: ownsHome,
+      hasPet: hasPet
+    };
+  }
+
+  function detectVerifiedTopics(lowerText) {
+    var out = [];
+    for (var i = 0; i < cfg.VERIFIED_TOPIC_LEXICON.length; i++) {
+      var entry = cfg.VERIFIED_TOPIC_LEXICON[i];
+      for (var m = 0; m < entry.match.length; m++) {
+        var tok = entry.match[m];
+        var idx = lowerText.indexOf(tok);
+        if (idx !== -1 && !hasNegationNear(lowerText, idx)) {
+          out.push(entry.label);
+          break;
+        }
+      }
+    }
+    return out.slice(0, 3);
+  }
+
+  function detectDomains(lowerText) {
+    var scored = [];
+    for (var i = 0; i < cfg.DOMAIN_RULES.length; i++) {
+      var rule = cfg.DOMAIN_RULES[i];
+      var score = 0;
+      for (var k = 0; k < rule.keywords.length; k++) {
+        var kw = rule.keywords[k];
+        var idx = lowerText.indexOf(kw);
+        if (idx !== -1 && !hasNegationNear(lowerText, idx)) {
+          score += kw.length >= 3 ? 1.5 : 1.0;
+        }
+      }
+      if (score > 0) scored.push({ key: rule.key, label: rule.label, score: score });
+    }
+    scored.sort(function (a, b) { return b.score - a.score; });
+    return scored.slice(0, 3);
+  }
+
+  function scoreLatent(lowerText, seedHash) {
+    var latent = {};
+    var ruleHashRng = rng.mulberry32(seedHash ^ 0x51f15e1d);
+    for (var i = 0; i < cfg.LATENT_RULES.length; i++) {
+      var rule = cfg.LATENT_RULES[i];
+      var value = 0.50 + (ruleHashRng() - 0.5) * 0.14;
+      for (var p = 0; p < rule.pos.length; p++) {
+        var pidx = lowerText.indexOf(rule.pos[p]);
+        if (pidx !== -1) value += hasNegationNear(lowerText, pidx) ? -0.07 : 0.085;
+      }
+      for (var n = 0; n < rule.neg.length; n++) {
+        var nidx = lowerText.indexOf(rule.neg[n]);
+        if (nidx !== -1) value += hasNegationNear(lowerText, nidx) ? 0.05 : -0.085;
+      }
+      latent[rule.axis] = Number(clamp01(value).toFixed(4));
+    }
+    return latent;
+  }
+
+  function analyze(rawText, options) {
+    var text = String(rawText || '').trim();
+    var opts = options || {};
+    var lower = text.toLowerCase();
+    var profileSeed = rng.hashString(text || 'anonymous-profile');
+    var age = extractAge(text, opts.age);
+    var stage = detectStage(lower, age, opts.stage);
+    var initialFlags = inferInitialFlags(lower, stage, age, opts.flags);
+    var domains = detectDomains(lower);
+    var verifiedTopics = detectVerifiedTopics(lower);
+    var latent = scoreLatent(lower, profileSeed);
+
+    if (opts.latentOverrides && typeof opts.latentOverrides === 'object') {
+      for (var k in opts.latentOverrides) {
+        if (Object.prototype.hasOwnProperty.call(latent, k)) {
+          var v = Number(opts.latentOverrides[k]);
+          if (Number.isFinite(v)) latent[k] = Number(clamp01(v).toFixed(4));
+        }
+      }
+    }
+
+    return {
+      rawLength: text.length,
+      profileSeed: profileSeed,
+      age: age,
+      stage: stage,
+      initialFlags: initialFlags,
+      domains: domains,
+      domainKeys: domains.map(function (d) { return d.key; }),
+      verifiedTopics: verifiedTopics,
+      latent: latent
+    };
+  }
+
+  PFS.profiler = Object.freeze({
+    analyze: analyze,
+    extractAge: extractAge,
+    detectStage: detectStage,
+    inferInitialFlags: inferInitialFlags,
+    detectVerifiedTopics: detectVerifiedTopics,
+    detectDomains: detectDomains,
+    hasNegationNear: hasNegationNear
+  });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* ../src/logic/05-engine.js */
+(function (root) {
+  'use strict';
+
+  var PFS = root.PFS = root.PFS || {};
+  if (!PFS.rng || !PFS.config) {
+    throw new Error('[PFS.engine] 01-config.js, 02-rng.js가 먼저 로드되어야 합니다.');
+  }
+
+  function createEngineModule(rngApi) {
+    function clamp(v, lo, hi) {
+      return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    function computeHorizonSpec(startDateInput, totalDays, forcedResolution) {
+      var start = startDateInput instanceof Date
+        ? new Date(startDateInput.getTime())
+        : new Date();
+      start.setHours(0, 0, 0, 0);
+
+      var days = Math.max(7, Math.round(Number(totalDays) || 365));
+      var monthsApprox = days / 30.4375;
+      var resolution = forcedResolution || 'auto';
+
+      if (resolution === 'auto') {
+        if (days <= 45) resolution = 'week';
+        else if (monthsApprox <= 18) resolution = 'month';
+        else resolution = 'year';
+      }
+
+      var periods = [];
+      var cursor = new Date(start.getTime());
+      var endLimit = new Date(start.getTime());
+      endLimit.setDate(endLimit.getDate() + days);
+
+      var idx = 0;
+      while (cursor.getTime() < endLimit.getTime() && idx < 120) {
+        var next = new Date(cursor.getTime());
+        if (resolution === 'week') next.setDate(next.getDate() + 7);
+        else if (resolution === 'month') next.setMonth(next.getMonth() + 1);
+        else next.setFullYear(next.getFullYear() + 1);
+
+        if (next.getTime() > endLimit.getTime()) next = new Date(endLimit.getTime());
+        var periodEnd = new Date(next.getTime());
+        if (periodEnd.getTime() > cursor.getTime()) periodEnd.setDate(periodEnd.getDate() - 1);
+
+        periods.push({
+          index: idx,
+          resolution: resolution,
+          startDate: new Date(cursor.getTime()),
+          endDate: periodEnd,
+          durationDays: Math.max(1, Math.round((next.getTime() - cursor.getTime()) / 86400000))
+        });
+        cursor = next;
+        idx++;
+      }
+
+      return {
+        startDate: start,
+        endDate: endLimit,
+        totalDays: days,
+        totalYears: days / 365.25,
+        monthsApprox: monthsApprox,
+        resolution: resolution,
+        periods: periods
+      };
+    }
+
+    function stepState4D(state, latent, dtYears, rng, normal) {
+      var inertia = latent.inertia;
+      var vol = 0.08 + latent.volatility * 0.24;
+      var driftBase = (latent.momentum - 0.46) * 0.22;
+      var coupling = 0.06 + latent.coupling * 0.14;
+      var slackFactor = 0.80 + (1.0 - latent.slack) * 0.45;
+      var sens = 0.70 + latent.sensitivity * 0.60;
+      var entropy = latent.entropyHint;
+      var sqrtDt = Math.sqrt(dtYears);
+
+      var x = state[0];
+      var y = state[1];
+      var z = state[2];
+      var w = state[3];
+
+      var revert = (0.18 + inertia * 0.42) * dtYears;
+      var dx = (driftBase + 0.14 * w + 0.08 * z) * dtYears - revert * x + vol * sqrtDt * normal();
+      var dy = (0.10 * x - 0.04 * (1.0 - latent.slack)) * dtYears - revert * 0.7 * y + vol * slackFactor * sqrtDt * normal();
+      var dz = (coupling * (x * 0.5 + w * 0.35)) * dtYears - revert * 0.9 * z + (vol * 0.85) * sqrtDt * normal();
+      var dw = (-0.06 * Math.abs(x) * sens + 0.08 * latent.slack) * dtYears - revert * 0.85 * w + (vol * 0.72) * sqrtDt * normal();
+
+      var shockProb = (0.03 + entropy * 0.08) * dtYears;
+      var shockVal = rngApi.sampleShock(rng, shockProb, 0.28 + vol * 0.55, 2.2);
+      var shockAxis = -1;
+      if (shockVal !== 0) {
+        shockAxis = Math.floor(rng() * 4);
+        if (shockAxis === 0) dx += shockVal;
+        else if (shockAxis === 1) dy += shockVal * slackFactor;
+        else if (shockAxis === 2) dz += shockVal * (0.7 + latent.coupling * 0.6);
+        else dw += shockVal * sens;
+      }
+
+      state[0] = clamp(x + dx, -6.0, 6.0);
+      state[1] = clamp(y + dy, -6.0, 6.0);
+      state[2] = clamp(z + dz, -6.0, 6.0);
+      state[3] = clamp(w + dw, -6.0, 6.0);
+
+      return { shockAxis: shockAxis, shockMag: shockVal };
+    }
+
+    function compositeScore(state) {
+      return (state[0] * 0.30) + (state[1] * 0.30) + (state[2] * 0.18) + (state[3] * 0.22);
+    }
+
+    function runTrialFinalScore(latent, totalSteps, dtYears, trialSeed) {
+      var rng = rngApi.mulberry32(trialSeed);
+      var normal = rngApi.createNormal(rng);
+      var state = [0, 0, 0, 0];
+      for (var s = 0; s < totalSteps; s++) {
+        stepState4D(state, latent, dtYears, rng, normal);
+      }
+      return compositeScore(state);
+    }
+
+    function runRangeSync(latent, totalYears, startIndex, count, workerSeed, targetGlobalIndex, stepsPerYear) {
+      var steps = Math.max(4, Math.round(totalYears * (stepsPerYear || 12)));
+      var dtYears = totalYears / steps;
+      var scores = new Float32Array(count);
+      var chosenSeed = -1;
+      var chosenScore = 0;
+
+      for (var j = 0; j < count; j++) {
+        var globalIdx = startIndex + j;
+        var trialSeed = rngApi.mixSeed(workerSeed, globalIdx);
+        var sc = runTrialFinalScore(latent, steps, dtYears, trialSeed);
+        scores[j] = sc;
+        if (globalIdx === targetGlobalIndex) {
+          chosenSeed = trialSeed;
+          chosenScore = sc;
+        }
+      }
+
+      return { scores: scores, chosenSeed: chosenSeed, chosenScore: chosenScore };
+    }
+
+    function computeExactRank(scoreChunks, chosenScore) {
+      var higher = 0;
+      var total = 0;
+      for (var c = 0; c < scoreChunks.length; c++) {
+        var arr = scoreChunks[c];
+        total += arr.length;
+        for (var i = 0; i < arr.length; i++) {
+          if (arr[i] > chosenScore) higher++;
+        }
+      }
+      var rank = higher + 1;
+      var topPct = total > 0 ? (rank * 100) / total : 50;
+      return { rank: rank, totalRuns: total, topPercentile: Number(topPct.toFixed(2)) };
+    }
+
+    function computeHistogram(scoreChunks, binCount) {
+      var binsN = binCount > 4 ? binCount : 40;
+      var minVal = Infinity;
+      var maxVal = -Infinity;
+      for (var c = 0; c < scoreChunks.length; c++) {
+        var arr = scoreChunks[c];
+        for (var i = 0; i < arr.length; i++) {
+          var v = arr[i];
+          if (v < minVal) minVal = v;
+          if (v > maxVal) maxVal = v;
+        }
+      }
+      if (!Number.isFinite(minVal) || !Number.isFinite(maxVal) || maxVal - minVal < 1e-6) {
+        minVal = -1;
+        maxVal = 1;
+      }
+      var bins = new Uint32Array(binsN);
+      var span = maxVal - minVal;
+      for (var c2 = 0; c2 < scoreChunks.length; c2++) {
+        var arr2 = scoreChunks[c2];
+        for (var j = 0; j < arr2.length; j++) {
+          var idx = Math.floor(((arr2[j] - minVal) / span) * binsN);
+          if (idx < 0) idx = 0;
+          else if (idx >= binsN) idx = binsN - 1;
+          bins[idx]++;
+        }
+      }
+      return { min: minVal, max: maxVal, bins: bins };
+    }
+
+    function reintegrateWorldline(latent, horizonSpec, worldlineSeed, substepsPerPeriod) {
+      var sub = substepsPerPeriod > 0 ? substepsPerPeriod : 4;
+      var rng = rngApi.mulberry32(worldlineSeed >>> 0);
+      var normal = rngApi.createNormal(rng);
+      var state = [0, 0, 0, 0];
+      var timeline = [];
+
+      for (var p = 0; p < horizonSpec.periods.length; p++) {
+        var period = horizonSpec.periods[p];
+        var before = [state[0], state[1], state[2], state[3]];
+        var dtYears = (period.durationDays / 365.25) / sub;
+        var strongestShockAxis = -1;
+        var strongestShockMag = 0;
+
+        for (var s = 0; s < sub; s++) {
+          var stepInfo = stepState4D(state, latent, dtYears, rng, normal);
+          if (Math.abs(stepInfo.shockMag) > Math.abs(strongestShockMag)) {
+            strongestShockMag = stepInfo.shockMag;
+            strongestShockAxis = stepInfo.shockAxis;
+          }
+        }
+
+        var deltas = [
+          Number((state[0] - before[0]).toFixed(4)),
+          Number((state[1] - before[1]).toFixed(4)),
+          Number((state[2] - before[2]).toFixed(4)),
+          Number((state[3] - before[3]).toFixed(4))
+        ];
+
+        var dominantIdx = 0;
+        var bestAbs = Math.abs(deltas[0]);
+        for (var a = 1; a < 4; a++) {
+          if (Math.abs(deltas[a]) > bestAbs) {
+            bestAbs = Math.abs(deltas[a]);
+            dominantIdx = a;
+          }
+        }
+        if (strongestShockAxis >= 0 && Math.abs(strongestShockMag) > 0.30) {
+          dominantIdx = strongestShockAxis;
+        }
+
+        var domDelta = deltas[dominantIdx];
+        var tone = domDelta >= 0.12 ? 'pos' : (domDelta <= -0.12 ? 'neg' : 'neu');
+        var intensity = clamp(Math.max(bestAbs, Math.abs(strongestShockMag)), 0, 3.0);
+        var severity = (Math.abs(strongestShockMag) >= 0.55 || intensity >= 0.65)
+          ? 3
+          : (intensity >= 0.28 ? 2 : 1);
+
+        timeline.push({
+          index: period.index,
+          resolution: period.resolution,
+          startDate: period.startDate,
+          endDate: period.endDate,
+          durationDays: period.durationDays,
+          values: [
+            Number(state[0].toFixed(4)),
+            Number(state[1].toFixed(4)),
+            Number(state[2].toFixed(4)),
+            Number(state[3].toFixed(4))
+          ],
+          deltas: deltas,
+          composite: Number(compositeScore(state).toFixed(4)),
+          dominantAxisIndex: dominantIdx,
+          dominantDelta: domDelta,
+          shockAxisIndex: strongestShockAxis,
+          shockMagnitude: Number(strongestShockMag.toFixed(4)),
+          tone: tone,
+          intensity: Number(intensity.toFixed(3)),
+          severity: severity
+        });
+      }
+
+      return {
+        worldlineSeed: worldlineSeed >>> 0,
+        finalScore: Number(compositeScore(state).toFixed(4)),
+        timeline: timeline
+      };
+    }
+
+    function runChunked(latent, horizonSpec, opts, onProgress, onDone) {
+      var totalRuns = Math.max(1000, Math.round(opts.totalRuns || 1000000));
+      var chunkSize = Math.max(1000, Math.round(opts.chunkSize || 40000));
+      var stepsPerYear = opts.stepsPerYear || 12;
+      var masterSeed = (opts.masterSeed >>> 0) || rngApi.getCryptoSeed();
+      var targetGlobalIndex = Math.floor(rngApi.mulberry32(masterSeed ^ 0x27d4eb2f)() * totalRuns);
+
+      var scores = new Float32Array(totalRuns);
+      var steps = Math.max(4, Math.round(horizonSpec.totalYears * stepsPerYear));
+      var dtYears = horizonSpec.totalYears / steps;
+      var done = 0;
+      var chosenSeed = masterSeed;
+      var chosenScore = 0;
+      var cancelled = false;
+
+      function tick() {
+        if (cancelled) return;
+        var batch = Math.min(chunkSize, totalRuns - done);
+        for (var j = 0; j < batch; j++) {
+          var globalIdx = done + j;
+          var trialSeed = rngApi.mixSeed(masterSeed, globalIdx);
+          var sc = runTrialFinalScore(latent, steps, dtYears, trialSeed);
+          scores[globalIdx] = sc;
+          if (globalIdx === targetGlobalIndex) {
+            chosenSeed = trialSeed;
+            chosenScore = sc;
+          }
+        }
+        done += batch;
+        if (typeof onProgress === 'function') onProgress(done, totalRuns);
+        if (done < totalRuns) {
+          setTimeout(tick, 0);
+        } else {
+          var rank = computeExactRank([scores], chosenScore);
+          var hist = computeHistogram([scores], opts.histBins || 40);
+          var worldline = reintegrateWorldline(latent, horizonSpec, chosenSeed, opts.substepsPerPeriod || 4);
+          onDone({
+            masterSeed: masterSeed,
+            targetGlobalIndex: targetGlobalIndex,
+            worldlineSeed: chosenSeed,
+            chosenScore: chosenScore,
+            rank: rank,
+            histogram: hist,
+            worldline: worldline,
+            mode: 'main-thread'
+          });
+        }
+      }
+
+      setTimeout(tick, 0);
+      return function cancel() { cancelled = true; };
+    }
+
+    return {
+      computeHorizonSpec: computeHorizonSpec,
+      stepState4D: stepState4D,
+      compositeScore: compositeScore,
+      runRangeSync: runRangeSync,
+      computeExactRank: computeExactRank,
+      computeHistogram: computeHistogram,
+      reintegrateWorldline: reintegrateWorldline,
+      runChunked: runChunked
+    };
+  }
+
+  var api = createEngineModule(PFS.rng);
+  api.factory = createEngineModule;
+  PFS.engine = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* ../src/logic/06-events.js */
+(function (root) {
+  'use strict';
+
+  var PFS = root.PFS = root.PFS || {};
+  if (!PFS.config || !PFS.rng || !PFS.josa) {
+    throw new Error('[PFS.events] 01-config.js, 02-rng.js, 03-josa.js가 먼저 로드되어야 합니다.');
+  }
+
+  var cfg = PFS.config;
+  var rngApi = PFS.rng;
+  var josa = PFS.josa;
+
+  function rStep(rng, lo, hi, step) {
+    var count = Math.floor((hi - lo) / step);
+    return lo + rngApi.randInt(rng, 0, Math.max(0, count)) * step;
+  }
+
+  function pickOne(rng, list) {
+    return list[Math.floor(rng() * list.length)];
+  }
+
+  var CATALOG = [
+    // WORKER
+    { id: 'wk_promo_lead', axis: 'work', tone: 'pos', severity: 3, stages: ['worker'], minAge: 24, maxAge: 62, requires: { hasJob: true }, tag: 'career_up', once: true,
+      text: function (c) { return '팀장(파트장)으로 승진해 실무 인력 ' + rngApi.randInt(c.rng, 3, 7) + '명의 일정과 평가를 맡게 됐다.'; } },
+    { id: 'wk_job_change_raise', axis: 'work', tone: 'pos', severity: 3, stages: ['worker'], minAge: 22, maxAge: 58, requires: { hasJob: true }, tag: 'job_move', cooldownPeriods: 2,
+      text: function (c) { return '연봉 ' + rStep(c.rng, 8, 22, 2) + '% 인상 조건으로 동종 업계 기업과 이직 계약을 확정했다.'; } },
+    { id: 'wk_salary_jump', axis: 'work', tone: 'pos', severity: 2, stages: ['worker'], minAge: 21, maxAge: 62, requires: { hasJob: true }, tag: 'salary', cooldownPeriods: 2,
+      text: function (c) { return '연봉 협상에서 기본급 ' + rStep(c.rng, 5, 14, 1) + '% 인상안이 최종 승인됐다.'; } },
+    { id: 'wk_bonus_award', axis: 'work', tone: 'pos', severity: 2, stages: ['worker'], minAge: 21, maxAge: 62, requires: { hasJob: true }, tag: 'award',
+      text: function (c) { return '핵심 프로젝트 완료 공로로 사내 우수사원 표창과 포상금 ' + josa.formatKRW(rStep(c.rng, 100, 500, 50)) + '을 받았다.'; } },
+    { id: 'wk_cert_pass', axis: 'work', tone: 'pos', severity: 2, stages: ['worker', 'jobseek', 'student'], minAge: 19, maxAge: 60, tag: 'cert', once: true,
+      text: function (c) { return pickOne(c.rng, ['국가기술자격 실기시험', '직무 관련 전문자격증 시험', '공인 어학시험 목표 점수']) + '에 최종 합격했다.'; } },
+    { id: 'wk_launch_done', axis: 'work', tone: 'pos', severity: 2, stages: ['worker'], minAge: 22, maxAge: 62, requires: { hasJob: true }, tag: 'project',
+      text: function (c) { return rStep(c.rng, 4, 11, 1) + '개월간 단독 총괄한 신규 서비스가 정식 출시됐다.'; } },
+    { id: 'wk_overseas_trip', axis: 'work', tone: 'pos', severity: 2, stages: ['worker'], minAge: 23, maxAge: 60, requires: { hasJob: true }, tag: 'dispatch', once: true,
+      text: function (c) { return '해외 지사 파견 근무 대상자로 선정돼 ' + rStep(c.rng, 3, 12, 3) + '개월 출장을 확정했다.'; } },
+    { id: 'wk_dev_perf', axis: 'work', tone: 'pos', severity: 2, stages: ['worker'], domains: ['dev'], minAge: 21, maxAge: 60, requires: { hasJob: true }, tag: 'dev_win',
+      text: function (c) { return '핵심 API 응답 속도를 ' + rStep(c.rng, 40, 75, 5) + '% 단축한 성능 개선 작업을 운영 서버에 반영했다.'; } },
+    { id: 'wk_resign_quit', axis: 'work', tone: 'neg', severity: 3, stages: ['worker'], minAge: 22, maxAge: 60, requires: { hasJob: true }, effects: { hasJob: false, nextStage: 'jobseek' }, tag: 'job_end', cooldownPeriods: 2,
+      text: function () { return '업무 조건 불일치로 사직서를 제출하고 퇴사를 확정했다.'; } },
+    { id: 'wk_layoff_end', axis: 'work', tone: 'neg', severity: 3, stages: ['worker'], minAge: 23, maxAge: 62, requires: { hasJob: true }, effects: { hasJob: false, nextStage: 'jobseek' }, tag: 'job_end', once: true,
+      text: function () { return '회사 조직 축소 결정으로 권고사직 통보를 받고 퇴직금 정산 절차를 밟았다.'; } },
+    { id: 'wk_dev_outage', axis: 'work', tone: 'neg', severity: 2, stages: ['worker'], domains: ['dev'], minAge: 21, maxAge: 60, requires: { hasJob: true }, tag: 'incident',
+      text: function (c) { return '운영 배포 직후 결제 서버 장애가 ' + rngApi.randInt(c.rng, 2, 6) + '시간 동안 이어져 긴급 복구 작업을 수행했다.'; } },
+    { id: 'wk_eval_low', axis: 'work', tone: 'neg', severity: 2, stages: ['worker'], minAge: 22, maxAge: 62, requires: { hasJob: true }, tag: 'eval',
+      text: function () { return '연말 인사 평가에서 하위 등급을 받아 당해 성과급 지급 대상에서 제외됐다.'; } },
+    { id: 'wk_proj_cancel', axis: 'work', tone: 'neg', severity: 2, stages: ['worker'], minAge: 22, maxAge: 62, requires: { hasJob: true }, tag: 'project_fail',
+      text: function (c) { return rStep(c.rng, 3, 8, 1) + '개월간 투입한 주력 프로젝트가 경영진 결정으로 전면 중단됐다.'; } },
+    { id: 'wk_dept_transfer', axis: 'work', tone: 'neu', severity: 2, stages: ['worker'], minAge: 22, maxAge: 62, requires: { hasJob: true }, tag: 'transfer', cooldownPeriods: 2,
+      text: function () { return '사내 조직 개편으로 소속 부서가 변경되며 새로운 직무로 이동했다.'; } },
+    { id: 'wk_remote_change', axis: 'work', tone: 'neu', severity: 1, stages: ['worker'], minAge: 21, maxAge: 62, requires: { hasJob: true }, tag: 'work_mode', once: true,
+      text: function (c) { return '회사 근무 규정 변경으로 주 ' + rngApi.randInt(c.rng, 3, 5) + '일 전면 출근 제도로 전환됐다.'; } },
+    { id: 'wk_side_start', axis: 'work', tone: 'neu', severity: 2, stages: ['worker'], minAge: 22, maxAge: 55, requires: { hasJob: true }, tag: 'side_biz', once: true,
+      text: function (c) { return '퇴근 후 운영하는 개인 프로젝트에서 첫 유료 고객 ' + rngApi.randInt(c.rng, 3, 12) + '명을 확보했다.'; } },
+
+    // JOBSEEKER
+    { id: 'js_final_hire', axis: 'work', tone: 'pos', severity: 3, stages: ['jobseek'], minAge: 20, maxAge: 55, effects: { hasJob: true, nextStage: 'worker' }, tag: 'hire',
+      text: function (c) { return pickOne(c.rng, ['중견기업 정규직', 'IT 스타트업 정규직', '공공기관 무기계약직']) + ' 최종 합격 통보를 받고 입사를 확정했다.'; } },
+    { id: 'js_intern_pass', axis: 'work', tone: 'pos', severity: 2, stages: ['jobseek', 'student'], minAge: 20, maxAge: 34, tag: 'intern', once: true,
+      text: function (c) { return rStep(c.rng, 3, 6, 3) + '개월 전환형 인턴십 최종 면접에 합격해 첫 출근을 시작했다.'; } },
+    { id: 'js_written_pass', axis: 'work', tone: 'pos', severity: 2, stages: ['jobseek'], minAge: 20, maxAge: 50, tag: 'exam',
+      text: function () { return '목표하던 채용 필기시험에 합격해 최종 면접 대상자 명단에 올랐다.'; } },
+    { id: 'js_final_reject', axis: 'work', tone: 'neg', severity: 2, stages: ['jobseek'], minAge: 20, maxAge: 55, tag: 'reject',
+      text: function () { return '최종 면접까지 올라갔던 1순위 지원 기업에서 불합격 통보를 받았다.'; } },
+    { id: 'js_exam_fail_narrow', axis: 'work', tone: 'neg', severity: 2, stages: ['jobseek'], minAge: 20, maxAge: 50, tag: 'exam_fail',
+      text: function (c) { return '준비하던 국가시험에서 합격 커트라인보다 ' + rngApi.randInt(c.rng, 2, 7) + '점 모자라 탈락했다.'; } },
+    { id: 'js_pivot_track', axis: 'work', tone: 'neu', severity: 2, stages: ['jobseek'], minAge: 20, maxAge: 50, tag: 'pivot', once: true,
+      text: function () { return '기존 직군 지원을 중단하고 국비 전문 교육과정에 등록해 진로를 변경했다.'; } },
+    { id: 'js_short_contract', axis: 'work', tone: 'neu', severity: 2, stages: ['jobseek'], minAge: 20, maxAge: 55, effects: { hasJob: true, nextStage: 'worker' }, tag: 'hire_contract',
+      text: function (c) { return rStep(c.rng, 6, 12, 6) + '개월 기간제 계약직으로 취업해 경력을 쌓기 시작했다.'; } },
+
+    // BUSINESS
+    { id: 'biz_big_contract', axis: 'work', tone: 'pos', severity: 3, stages: ['business'], minAge: 21, maxAge: 68, tag: 'biz_deal',
+      text: function (c) { return '연간 거래액 ' + josa.formatKRW(rStep(c.rng, 2400, 9000, 600)) + ' 규모의 신규 법인 고객과 본계약을 체결했다.'; } },
+    { id: 'biz_rev_milestone', axis: 'finance', tone: 'pos', severity: 3, stages: ['business'], minAge: 21, maxAge: 68, tag: 'biz_rev', once: true,
+      text: function (c) { return '창업 이후 처음으로 월 매출 ' + josa.formatKRW(rStep(c.rng, 800, 3000, 200)) + '을 돌파했다.'; } },
+    { id: 'biz_corp_convert', axis: 'work', tone: 'pos', severity: 3, stages: ['business'], minAge: 23, maxAge: 65, tag: 'corp', once: true,
+      text: function (c) { return '개인사업자를 법인사업자로 전환하고 첫 정직원 ' + rngApi.randInt(c.rng, 1, 3) + '명을 채용했다.'; } },
+    { id: 'biz_client_loss', axis: 'work', tone: 'neg', severity: 3, stages: ['business'], minAge: 21, maxAge: 68, tag: 'biz_drop',
+      text: function (c) { return '전체 매출의 ' + rStep(c.rng, 30, 55, 5) + '%를 차지하던 주력 거래처와 계약이 해지됐다.'; } },
+    { id: 'biz_tax_penalty', axis: 'finance', tone: 'neg', severity: 3, stages: ['business'], minAge: 21, maxAge: 68, tag: 'tax_hit', once: true,
+      text: function (c) { return '세무 정산 누락이 확인돼 가산세 포함 ' + josa.formatKRW(rStep(c.rng, 250, 1200, 50)) + '을 추가 납부했다.'; } },
+    { id: 'biz_unpaid_delay', axis: 'finance', tone: 'neg', severity: 2, stages: ['business'], minAge: 21, maxAge: 68, tag: 'unpaid',
+      text: function (c) { return '납품을 마친 거래처 대금 ' + josa.formatKRW(rStep(c.rng, 300, 1500, 100)) + '이 미수 처리돼 지급명령을 신청했다.'; } },
+    { id: 'biz_close_pivot', axis: 'work', tone: 'neg', severity: 3, stages: ['business'], minAge: 21, maxAge: 68, effects: { inBusiness: false, hasJob: false, nextStage: 'jobseek' }, tag: 'biz_close', once: true,
+      text: function () { return '누적 적자 확대로 사업자 폐업 신고를 마치고 직장 재취업 준비로 전환했다.'; } },
+    { id: 'biz_office_open', axis: 'health', tone: 'neu', severity: 2, stages: ['business'], minAge: 21, maxAge: 68, tag: 'office', once: true,
+      text: function (c) { return '재택 근무를 종료하고 보증금 ' + josa.formatKRW(rStep(c.rng, 500, 2000, 500)) + ' 조건으로 단독 작업실을 계약했다.'; } },
+
+    // STUDENT
+    { id: 'st_scholar', axis: 'finance', tone: 'pos', severity: 2, stages: ['student'], minAge: 19, maxAge: 32, tag: 'scholar',
+      text: function (c) { return '직전 학기 성적 우수자로 선정돼 등록금 ' + pickOne(c.rng, ['전액', '50%']) + ' 장학금을 수령했다.'; } },
+    { id: 'st_contest_win', axis: 'work', tone: 'pos', severity: 2, stages: ['student'], minAge: 19, maxAge: 32, tag: 'contest', once: true,
+      text: function (c) { return '전국 대학생 공모전에서 우수상을 수상하고 상금 ' + josa.formatKRW(rStep(c.rng, 100, 300, 50)) + '을 받았다.'; } },
+    { id: 'st_exchange_pass', axis: 'work', tone: 'pos', severity: 3, stages: ['student'], minAge: 20, maxAge: 29, tag: 'exchange', once: true,
+      text: function (c) { return '해외 자매대학 ' + pickOne(c.rng, ['1학기', '1년']) + ' 교환학생 파견 대상자로 최종 선발됐다.'; } },
+    { id: 'st_graduate', axis: 'work', tone: 'pos', severity: 3, stages: ['student'], minAge: 21, maxAge: 33, effects: { isStudent: false, nextStage: 'jobseek' }, tag: 'graduate', once: true,
+      text: function () { return '졸업 논문 최종 심사를 통과해 학위 취득과 졸업을 확정했다.'; } },
+    { id: 'st_probation', axis: 'work', tone: 'neg', severity: 2, stages: ['student'], minAge: 19, maxAge: 32, tag: 'gpa_drop', once: true,
+      text: function () { return '전공 필수 과목 낙제와 평점 하락으로 학사경고 통지를 받았다.'; } },
+    { id: 'st_major_change', axis: 'work', tone: 'neu', severity: 2, stages: ['student'], minAge: 19, maxAge: 27, tag: 'major_change', once: true,
+      text: function () { return '진로 재설정을 위해 전과 신청을 완료하고 다음 학기 전공을 변경했다.'; } },
+    { id: 'st_leave_absence', axis: 'work', tone: 'neu', severity: 2, stages: ['student'], minAge: 19, maxAge: 30, tag: 'leave', once: true,
+      text: function (c) { return '자격증 준비와 현장 경험을 위해 ' + pickOne(c.rng, ['1학기', '1년']) + ' 일반 휴학계를 제출했다.'; } },
+
+    // TEEN (중·고등학생 전용)
+    { id: 'tn_grade_jump', axis: 'work', tone: 'pos', severity: 2, stages: ['teen'], minAge: 13, maxAge: 19, tag: 'school_grade',
+      text: function (c) { return '기말고사 평균 점수가 직전 시험보다 ' + rngApi.randInt(c.rng, 8, 16) + '점 상승하며 전교 석차가 크게 올랐다.'; } },
+    { id: 'tn_mock_up', axis: 'work', tone: 'pos', severity: 2, stages: ['teen'], minAge: 15, maxAge: 19, tag: 'mock_up',
+      text: function (c) { return '전국연합 모의고사에서 국어·수학·영어 주요 과목 등급이 총 ' + rngApi.randInt(c.rng, 2, 4) + '등급 상승했다.'; } },
+    { id: 'tn_award', axis: 'work', tone: 'pos', severity: 2, stages: ['teen'], minAge: 13, maxAge: 19, tag: 'school_award',
+      text: function (c) { return '교내 ' + pickOne(c.rng, ['과학 탐구대회', '영어 말하기 대회', '수학 경시대회', '코딩 해커톤']) + '에서 금상을 수상했다.'; } },
+    { id: 'tn_leader', axis: 'relation', tone: 'pos', severity: 2, stages: ['teen'], minAge: 13, maxAge: 19, tag: 'school_role', once: true,
+      text: function (c) { return pickOne(c.rng, ['동아리 부장', '학급 반장', '학생회 부회장']) + ' 선거에 당선돼 공식 임기를 시작했다.'; } },
+    { id: 'tn_univ_pass', axis: 'work', tone: 'pos', severity: 3, stages: ['teen'], minAge: 17, maxAge: 19, effects: { isTeen: false, isStudent: true, nextStage: 'student' }, tag: 'univ_enter', once: true,
+      text: function () { return '지망하던 대학교 수시 전형에 최종 합격해 입학 등록을 마쳤다.'; } },
+    { id: 'tn_grade_drop', axis: 'work', tone: 'neg', severity: 2, stages: ['teen'], minAge: 13, maxAge: 19, tag: 'school_drop',
+      text: function (c) { return '중간고사 주요 과목 성적이 직전 학기보다 ' + rngApi.randInt(c.rng, 10, 18) + '점 하락해 학습 계획을 전면 수정했다.'; } },
+    { id: 'tn_exam_sick', axis: 'health', tone: 'neg', severity: 2, stages: ['teen'], minAge: 13, maxAge: 19, tag: 'sick_exam', once: true,
+      text: function (c) { return '고열과 독감 판정으로 ' + rngApi.randInt(c.rng, 4, 7) + '일간 등교하지 못하고 시험 대비 일정이 어긋났다.'; } },
+    { id: 'tn_ankle_cast', axis: 'health', tone: 'neg', severity: 2, stages: ['teen'], minAge: 13, maxAge: 19, tag: 'injury_teen', once: true,
+      text: function (c) { return '체육 활동 중 발목 인대가 손상돼 ' + rngApi.randInt(c.rng, 3, 5) + '주간 반깁스 치료를 받았다.'; } },
+    { id: 'tn_transfer', axis: 'relation', tone: 'neu', severity: 3, stages: ['teen'], minAge: 13, maxAge: 18, tag: 'transfer_school', once: true,
+      text: function () { return '가족 이사가 확정되면서 다른 지역 학교로 전학 절차를 마쳤다.'; } },
+    { id: 'tn_brace_start', axis: 'health', tone: 'neu', severity: 1, stages: ['teen'], minAge: 13, maxAge: 18, tag: 'dental_teen', once: true,
+      text: function (c) { return '치과 정밀 검진 후 ' + rStep(c.rng, 18, 24, 6) + '개월 치아 교정 치료를 시작했다.'; } },
+    { id: 'tn_save_goal', axis: 'finance', tone: 'pos', severity: 1, stages: ['teen'], minAge: 13, maxAge: 19, tag: 'teen_save', once: true,
+      text: function (c) { return '모아 둔 용돈과 상금으로 ' + josa.formatKRW(rStep(c.rng, 40, 120, 20)) + '을 마련해 본인 명의 통장에 입금했다.'; } },
+    { id: 'tn_friend_break', axis: 'relation', tone: 'neg', severity: 2, stages: ['teen'], minAge: 13, maxAge: 19, tag: 'friend_end',
+      text: function () { return '금전 문제와 말실수로 친하게 지내던 친구와 갈등이 커져 연락을 끊었다.'; } },
+    { id: 'tn_track_change', axis: 'work', tone: 'neu', severity: 2, stages: ['teen'], minAge: 14, maxAge: 18, tag: 'track_switch', once: true,
+      text: function () { return '진로 상담 끝에 희망 전공 계열을 변경하고 선택 과목을 새로 확정했다.'; } },
+    { id: 'tn_univ_enter_check', axis: 'work', tone: 'pos', severity: 3, stages: ['teen'], minAge: 18, maxAge: 19, effects: { isTeen: false, isStudent: true, nextStage: 'student' }, tag: 'univ_enter_2', once: true,
+      text: function () { return '정시 추가 합격 통보를 받아 대학교 진학을 확정했다.'; } },
+
+    // FINANCE
+    { id: 'fn_emergency_hit', axis: 'finance', tone: 'pos', severity: 2, stages: ['worker', 'business', 'student', 'jobseek'], minAge: 20, maxAge: 70, tag: 'savings_hit', once: true,
+      text: function (c) { return '만기 적금과 여유 자금을 합쳐 비상금 ' + josa.formatKRW(rStep(c.rng, 1000, 3000, 200)) + '을 확보했다.'; } },
+    { id: 'fn_invest_gain', axis: 'finance', tone: 'pos', severity: 2, stages: ['worker', 'business', 'student'], minAge: 20, maxAge: 70, tag: 'invest_gain',
+      text: function (c) { return '보유하던 주식·ETF 일부를 매도해 ' + josa.formatKRW(rStep(c.rng, 300, 1800, 100)) + '의 실현 수익을 확정했다.'; } },
+    { id: 'fn_tax_refund', axis: 'finance', tone: 'pos', severity: 1, stages: ['worker', 'business'], minAge: 22, maxAge: 68, tag: 'refund',
+      text: function (c) { return '연말정산·종합소득세 확정 신고 결과 ' + josa.formatKRW(rStep(c.rng, 80, 320, 20)) + '을 환급받았다.'; } },
+    { id: 'fn_debt_paid_off', axis: 'finance', tone: 'pos', severity: 3, stages: ['worker', 'business', 'jobseek'], minAge: 22, maxAge: 70, requires: { hasDebt: true }, effects: { hasDebt: false }, tag: 'debt_done', once: true,
+      text: function () { return '상환 중이던 대출 원금 잔액을 전액 갚고 부채 상환을 마무리했다.'; } },
+    { id: 'fn_house_lottery', axis: 'finance', tone: 'pos', severity: 3, stages: ['worker', 'business'], minAge: 26, maxAge: 65, forbids: { ownsHome: true }, effects: { ownsHome: true, hasDebt: true }, tag: 'home_buy', once: true,
+      text: function (c) { return '주택 청약 당첨 통보를 받고 계약금 ' + josa.formatKRW(rStep(c.rng, 3000, 6000, 500)) + ' 납부 계약을 진행했다.'; } },
+    { id: 'fn_car_buy', axis: 'finance', tone: 'neu', severity: 2, stages: ['worker', 'business'], minAge: 23, maxAge: 68, requires: { hasLicense: true }, forbids: { hasCar: true }, effects: { hasCar: true, hasDebt: true }, tag: 'car_buy', once: true,
+      text: function (c) { return '중고 준중형 승용차를 ' + josa.formatKRW(rStep(c.rng, 1200, 2400, 150)) + '에 구매하고 36개월 할부 약정을 맺었다.'; } },
+    { id: 'fn_invest_loss', axis: 'finance', tone: 'neg', severity: 2, stages: ['worker', 'business', 'student'], minAge: 20, maxAge: 70, tag: 'invest_loss',
+      text: function (c) { return '급락 장세에서 보유 자산을 손절 매도해 ' + josa.formatKRW(rStep(c.rng, 250, 1400, 50)) + '의 손실이 확정됐다.'; } },
+    { id: 'fn_scam_loss', axis: 'finance', tone: 'neg', severity: 3, stages: ['worker', 'business', 'jobseek', 'student'], minAge: 20, maxAge: 70, tag: 'scam', once: true,
+      text: function (c) { return '금융·중고거래 사기 피해를 당해 ' + josa.formatKRW(rStep(c.rng, 120, 600, 40)) + '이 손실 처리됐다.'; } },
+    { id: 'fn_deposit_dispute', axis: 'finance', tone: 'neg', severity: 3, stages: ['worker', 'business', 'student'], minAge: 21, maxAge: 65, requires: { livesAlone: true }, tag: 'deposit_issue', once: true,
+      text: function () { return '임대인 자금 사정으로 전세·월세 보증금 반환이 지연돼 내용증명을 발송했다.'; } },
+    { id: 'fn_car_repair', axis: 'finance', tone: 'neg', severity: 2, stages: ['worker', 'business'], minAge: 22, maxAge: 70, requires: { hasCar: true }, tag: 'car_fix',
+      text: function (c) { return '차량 접촉사고 처리와 부품 교체로 수리비 ' + josa.formatKRW(rStep(c.rng, 90, 320, 30)) + '을 지출했다.'; } },
+    { id: 'fn_new_loan', axis: 'finance', tone: 'neg', severity: 2, stages: ['worker', 'business'], minAge: 22, maxAge: 65, forbids: { hasDebt: true }, effects: { hasDebt: true }, tag: 'loan_open', once: true,
+      text: function (c) { return '급한 주거·사업 자금 확보를 위해 시중은행에서 ' + josa.formatKRW(rStep(c.rng, 1500, 4000, 500)) + ' 신용대출을 실행했다.'; } },
+    { id: 'fn_rent_hike', axis: 'finance', tone: 'neg', severity: 2, stages: ['worker', 'business', 'student'], minAge: 21, maxAge: 65, requires: { livesAlone: true }, tag: 'rent_up',
+      text: function (c) { return '재계약 협상에서 월세가 ' + rStep(c.rng, 10, 25, 5) + '만 원 인상되는 조건으로 계약을 갱신했다.'; } },
+    { id: 'fn_major_device', axis: 'finance', tone: 'neu', severity: 1, stages: ['worker', 'business', 'student', 'jobseek'], minAge: 19, maxAge: 70, tag: 'device_buy',
+      text: function (c) { return '고장 난 주력 노트북을 폐기하고 ' + josa.formatKRW(rStep(c.rng, 180, 320, 20)) + '짜리 새 작업용 장비로 교체했다.'; } },
+
+    // RELATIONSHIPS
+    { id: 'rl_dating_start', axis: 'relation', tone: 'pos', severity: 3, stages: ['worker', 'business', 'student', 'jobseek'], minAge: 20, maxAge: 60, forbids: { inRelationship: true, isMarried: true }, effects: { inRelationship: true }, tag: 'dating', cooldownPeriods: 2,
+      text: function () { return '지인 소개로 만난 상대와 정식 교제를 시작했다.'; } },
+    { id: 'rl_marriage', axis: 'relation', tone: 'pos', severity: 3, stages: ['worker', 'business'], minAge: 25, maxAge: 55, requires: { inRelationship: true }, forbids: { isMarried: true }, effects: { isMarried: true, livesAlone: false }, tag: 'marriage', once: true,
+      text: function () { return '양가 상견례를 마치고 결혼식과 혼인신고를 완료했다.'; } },
+    { id: 'rl_child_birth', axis: 'relation', tone: 'pos', severity: 3, stages: ['worker', 'business'], minAge: 26, maxAge: 46, requires: { isMarried: true }, tag: 'baby', once: true,
+      text: function () { return '자녀가 출생하면서 육아휴직과 가족 수당 신청 절차를 마쳤다.'; } },
+    { id: 'rl_pet_adopt', axis: 'relation', tone: 'pos', severity: 2, stages: ['worker', 'business', 'student'], minAge: 20, maxAge: 65, forbids: { hasPet: true }, effects: { hasPet: true }, tag: 'pet', once: true,
+      text: function () { return '유기동물 입양 심사를 통과해 반려동물과 함께 살기 시작했다.'; } },
+    { id: 'rl_breakup', axis: 'relation', tone: 'neg', severity: 3, stages: ['worker', 'business', 'student', 'jobseek'], minAge: 20, maxAge: 60, requires: { inRelationship: true }, forbids: { isMarried: true }, effects: { inRelationship: false }, tag: 'breakup', cooldownPeriods: 2,
+      text: function () { return '성격과 향후 계획 차이로 교제하던 연인과 결별했다.'; } },
+    { id: 'rl_parent_care', axis: 'relation', tone: 'neg', severity: 3, stages: ['worker', 'business', 'jobseek'], minAge: 23, maxAge: 65, tag: 'parent_sick', once: true,
+      text: function (c) { return '부모님이 갑작스럽게 입원 치료를 받게 되면서 주 ' + rngApi.randInt(c.rng, 2, 4) + '회 간병 일정을 맡았다.'; } },
+    { id: 'rl_money_conflict', axis: 'relation', tone: 'neg', severity: 2, stages: ['worker', 'business'], minAge: 22, maxAge: 65, tag: 'rel_conflict', once: true,
+      text: function () { return '친구의 금전 차용 요청을 거절한 뒤 10년 넘은 친분 관계가 단절됐다.'; } },
+    { id: 'rl_cohabit', axis: 'relation', tone: 'neu', severity: 2, stages: ['worker', 'business'], minAge: 23, maxAge: 50, requires: { inRelationship: true }, forbids: { isMarried: true }, tag: 'cohabit', once: true,
+      text: function () { return '교제 중인 연인과 생활비를 분담하는 조건으로 동거를 시작했다.'; } },
+    { id: 'rl_pet_vet', axis: 'finance', tone: 'neg', severity: 2, stages: ['worker', 'business', 'student'], minAge: 20, maxAge: 65, requires: { hasPet: true }, tag: 'pet_vet',
+      text: function (c) { return '반려동물의 긴급 수술과 입원으로 병원비 ' + josa.formatKRW(rStep(c.rng, 140, 420, 40)) + '을 지출했다.'; } },
+
+    // HEALTH & LIVING
+    { id: 'hl_weight_loss', axis: 'health', tone: 'pos', severity: 2, stages: ['worker', 'business', 'student', 'jobseek', 'teen'], minAge: 15, maxAge: 75, tag: 'diet_win', once: true,
+      text: function (c) { return rStep(c.rng, 4, 9, 1) + '개월간 식단과 유산소 운동을 병행해 체중 ' + rngApi.randInt(c.rng, 6, 13) + 'kg을 감량했다.'; } },
+    { id: 'hl_checkup_clear', axis: 'health', tone: 'pos', severity: 2, stages: ['worker', 'business', 'jobseek'], minAge: 25, maxAge: 75, tag: 'checkup_ok',
+      text: function () { return '종합 건강검진에서 추적 관찰 중이던 간·콜레스테롤 수치가 모두 정상 범위로 회복됐다.'; } },
+    { id: 'hl_marathon', axis: 'health', tone: 'pos', severity: 2, stages: ['worker', 'business', 'student', 'jobseek'], minAge: 19, maxAge: 65, tag: 'race', once: true,
+      text: function () { return '공식 하프 마라톤 대회(21.1km)에 참가해 완주 기록증을 받았다.'; } },
+    { id: 'hl_disc_diag', axis: 'health', tone: 'neg', severity: 3, stages: ['worker', 'business', 'jobseek', 'student'], minAge: 20, maxAge: 75, tag: 'disc', once: true,
+      text: function (c) { return 'MRI 검사에서 급성 허리 디스크 진단을 받고 ' + rngApi.randInt(c.rng, 2, 4) + '주간 집중 시술과 치료를 진행했다.'; } },
+    { id: 'hl_surgery_hosp', axis: 'health', tone: 'neg', severity: 3, stages: ['worker', 'business', 'student', 'jobseek', 'teen'], minAge: 14, maxAge: 75, tag: 'surgery', once: true,
+      text: function (c) { return '급성 맹장염으로 응급실에 이송돼 수술을 받고 ' + rngApi.randInt(c.rng, 4, 7) + '일간 입원했다.'; } },
+    { id: 'hl_traffic_acc', axis: 'health', tone: 'neg', severity: 3, stages: ['worker', 'business', 'student', 'jobseek'], minAge: 19, maxAge: 75, tag: 'traffic', once: true,
+      text: function (c) { return '출퇴근길 교통사고로 전치 ' + rngApi.randInt(c.rng, 3, 6) + '주 진단을 받고 통원 치료와 보험 합의를 진행했다.'; } },
+    { id: 'hl_dental_big', axis: 'health', tone: 'neg', severity: 2, stages: ['worker', 'business', 'student', 'jobseek'], minAge: 20, maxAge: 75, tag: 'dental', once: true,
+      text: function (c) { return '치아 균열이 확인돼 발치 후 임플란트 시술을 시작하며 ' + josa.formatKRW(rStep(c.rng, 120, 260, 20)) + '을 지출했다.'; } },
+    { id: 'hl_burnout_leave', axis: 'health', tone: 'neg', severity: 3, stages: ['worker'], minAge: 23, maxAge: 62, requires: { hasJob: true }, tag: 'burnout', once: true,
+      text: function (c) { return '심한 수면 장애와 번아웃 진단으로 회사에 ' + rngApi.randInt(c.rng, 1, 2) + '개월 병가 휴직을 신청했다.'; } },
+    { id: 'hl_lasik', axis: 'health', tone: 'neu', severity: 2, stages: ['worker', 'business', 'student', 'jobseek'], minAge: 19, maxAge: 42, tag: 'lasik', once: true,
+      text: function () { return '시력교정술을 받아 안경·렌즈 착용을 중단했다.'; } },
+    { id: 'hl_license_get', axis: 'health', tone: 'pos', severity: 2, stages: ['student', 'jobseek', 'worker'], minAge: 19, maxAge: 55, forbids: { hasLicense: true }, effects: { hasLicense: true }, tag: 'license', once: true,
+      text: function () { return '도로주행 시험에 합격해 2종 보통 운전면허를 취득했다.'; } },
+    { id: 'hl_move_solo', axis: 'health', tone: 'neu', severity: 3, stages: ['worker', 'business', 'student'], minAge: 20, maxAge: 45, forbids: { livesAlone: true, isMarried: true }, effects: { livesAlone: true }, tag: 'move_solo', once: true,
+      text: function (c) { return '본가에서 독립해 직장·학교에서 통근 ' + rStep(c.rng, 15, 35, 5) + '분 거리 오피스텔로 이사했다.'; } },
+    { id: 'hl_move_upgrade', axis: 'health', tone: 'pos', severity: 2, stages: ['worker', 'business'], minAge: 22, maxAge: 65, requires: { livesAlone: true }, tag: 'move_up', cooldownPeriods: 3,
+      text: function (c) { return '계약 만료와 동시에 기존보다 넓은 투룸 전세로 이사하며 통근 시간을 ' + rStep(c.rng, 20, 40, 5) + '분 줄였다.'; } },
+    { id: 'hl_move_home', axis: 'health', tone: 'neg', severity: 2, stages: ['worker', 'jobseek', 'student'], minAge: 20, maxAge: 45, requires: { livesAlone: true }, forbids: { isMarried: true }, effects: { livesAlone: false }, tag: 'move_back', once: true,
+      text: function () { return '주거비 절감을 위해 원룸 계약을 해지하고 본가로 복귀했다.'; } },
+    { id: 'hl_chronic_dx', axis: 'health', tone: 'neg', severity: 2, stages: ['worker', 'business', 'jobseek'], minAge: 26, maxAge: 75, tag: 'chronic', once: true,
+      text: function (c) { return '내과 정밀 검사에서 ' + pickOne(c.rng, ['경계성 고혈압', '고지혈증', '만성 역류성 식도염']) + ' 진단을 받고 정기 처방약을 복용하기 시작했다.'; } }
+  ];
+
+  var PLUGIN_POOL = [];
+
+  function registerPool(domainKey, poolObject) {
+    if (!domainKey || !poolObject || typeof poolObject !== 'object') {
+      throw new Error('[PFS.events.registerPool] 유효한 domainKey와 poolObject가 필요합니다.');
+    }
+    ['pos', 'neg', 'neu'].forEach(function (tone) {
+      var arr = poolObject[tone];
+      if (!Array.isArray(arr)) return;
+      for (var i = 0; i < arr.length; i++) {
+        var item = arr[i];
+        if (typeof item === 'string' && item.trim().length > 0) {
+          PLUGIN_POOL.push({
+            id: 'plg_' + domainKey + '_' + tone + '_' + PLUGIN_POOL.length,
+            axis: (domainKey === 'health' || domainKey === 'moving') ? 'health'
+              : (domainKey === 'finance' ? 'finance'
+                : (domainKey === 'family' ? 'relation' : 'work')),
+            tone: tone,
+            severity: 2,
+            stages: domainKey === 'student' ? ['student'] : ['worker', 'business', 'jobseek', 'student'],
+            domains: [domainKey],
+            tag: 'plg_' + domainKey,
+            once: true,
+            text: item.trim()
+          });
+        } else if (item && typeof item === 'object' && item.id && item.text) {
+          PLUGIN_POOL.push(item);
+        }
+      }
+    });
+    return PLUGIN_POOL.length;
+  }
+
+  function listPools() {
+    var counts = { totalCatalog: CATALOG.length, pluginEntries: PLUGIN_POOL.length };
+    cfg.AXES.forEach(function (ax) { counts[ax.id] = { pos: 0, neg: 0, neu: 0 }; });
+    CATALOG.forEach(function (ev) { if (counts[ev.axis]) counts[ev.axis][ev.tone]++; });
+    return counts;
+  }
+
+  function checkConditions(ev, state, age, stage) {
+    if (ev.minAge !== undefined && age < ev.minAge) return false;
+    if (ev.maxAge !== undefined && age > ev.maxAge) return false;
+    if (Array.isArray(ev.stages) && ev.stages.indexOf(stage) === -1) return false;
+    if (ev.requires) {
+      for (var rk in ev.requires) {
+        if (Boolean(state[rk]) !== Boolean(ev.requires[rk])) return false;
+      }
+    }
+    if (ev.forbids) {
+      for (var fk in ev.forbids) {
+        if (Boolean(state[fk]) === Boolean(ev.forbids[fk])) return false;
+      }
+    }
+    return true;
+  }
+
+  function pickUniqueDate(rng, startDate, endDate, usedMonthDays) {
+    var s = startDate.getTime();
+    var e = Math.max(s, endDate.getTime());
+    var spanDays = Math.round((e - s) / 86400000);
+    for (var attempt = 0; attempt < 25; attempt++) {
+      var d = new Date(s);
+      d.setDate(d.getDate() + rngApi.randInt(rng, 0, spanDays));
+      var key = josa.formatMonthDayKey(d);
+      if (!usedMonthDays[key]) {
+        usedMonthDays[key] = true;
+        return d;
+      }
+    }
+    var dFallback = new Date(s);
+    dFallback.setDate(dFallback.getDate() + rngApi.randInt(rng, 0, spanDays));
+    return dFallback;
+  }
+
+  function summarizeStateFlags(flags) {
+    var parts = [];
+    if (flags.isMarried) parts.push('기혼');
+    else if (flags.inRelationship) parts.push('교제 중');
+    else if (!flags.isTeen) parts.push('미혼');
+    if (flags.livesAlone) parts.push('독립 거주');
+    if (flags.hasCar) parts.push('차량 보유');
+    if (flags.ownsHome) parts.push('자가 보유');
+    if (flags.hasDebt) parts.push('대출 상환 중');
+    if (flags.hasPet) parts.push('반려동물 동거');
+    return parts;
+  }
+
+  function stageLabel(stageId) {
+    for (var i = 0; i < cfg.STAGES.length; i++) {
+      if (cfg.STAGES[i].id === stageId) return cfg.STAGES[i].label;
+    }
+    return stageId;
+  }
+
+  function buildPeriodSummary(axisLabel, tone, items) {
+    if (!items.length) return '뚜렷한 변동 없이 기존 상태를 유지했다.';
+    var majorTag = items.some(function (it) { return it.severity >= 3; }) ? '핵심 전환점 포함 ' : '';
+    if (tone === 'pos') return axisLabel + ' 중심으로 긍정적 결과가 발생했다. (' + majorTag + '주요 사건 ' + items.length + '건)';
+    if (tone === 'neg') return axisLabel + ' 분야에서 손실·차질·부담 요인이 발생했다. (' + majorTag + '주요 사건 ' + items.length + '건)';
+    return axisLabel + ' 영역에서 환경·조건 조정이 이뤄졌다. (' + majorTag + '주요 사건 ' + items.length + '건)';
+  }
+
+  function buildEventsForWorldline(profile, worldline) {
+    var rng = rngApi.mulberry32((worldline.worldlineSeed ^ 0x9e3779b1) >>> 0);
+    var domainKeys = (profile && Array.isArray(profile.domainKeys)) ? profile.domainKeys : [];
+    var age = (profile && profile.age) ? profile.age : 29;
+    var stage = (profile && profile.stage) ? profile.stage : 'worker';
+
+    var state = {};
+    var initF = (profile && profile.initialFlags) ? profile.initialFlags : {};
+    for (var k in initF) state[k] = Boolean(initF[k]);
+    var initialStateSnapshot = { age: age, stage: stageLabel(stage), tags: summarizeStateFlags(state) };
+
+    var allPool = CATALOG.concat(PLUGIN_POOL);
+    var usedIds = {};
+    var usedMonthDays = {};
+    var tagLastPeriod = {};
+    var lastAxis = -1;
+    var periodsOut = [];
+    var flatEvents = [];
+    var startYear = worldline.timeline.length ? worldline.timeline[0].startDate.getFullYear() : new Date().getFullYear();
+
+    for (var i = 0; i < worldline.timeline.length; i++) {
+      var snap = worldline.timeline[i];
+      var curAge = age + Math.max(0, snap.startDate.getFullYear() - startYear);
+
+      var axisIdx = snap.dominantAxisIndex;
+      if (axisIdx === lastAxis && snap.severity < 3 && rng() < 0.6) {
+        axisIdx = (axisIdx + rngApi.randInt(rng, 1, 3)) % 4;
+      }
+      lastAxis = axisIdx;
+
+      var targetAxis = (cfg.AXES[axisIdx] || cfg.AXES[0]).id;
+      var targetTone = snap.tone;
+      var eventCount = (snap.resolution === 'year') ? (snap.severity >= 2 ? 2 : 1) : 1;
+      var items = [];
+
+      for (var e = 0; e < eventCount; e++) {
+        var desiredAxis = e === 0 ? targetAxis : null;
+        var desiredTone = e === 0 ? targetTone : null;
+        var candidates = [];
+
+        function collect(matchAxis, matchTone, respectCooldown) {
+          var list = [];
+          for (var c = 0; c < allPool.length; c++) {
+            var ev = allPool[c];
+            if (usedIds[ev.id]) continue;
+            if (!checkConditions(ev, state, curAge, stage)) continue;
+            if (respectCooldown && ev.tag && tagLastPeriod[ev.tag] !== undefined) {
+              var cd = ev.cooldownPeriods || 2;
+              if ((i - tagLastPeriod[ev.tag]) < cd) continue;
+            }
+            if (matchAxis && ev.axis !== matchAxis) continue;
+            if (matchTone && ev.tone !== matchTone) continue;
+            list.push(ev);
+          }
+          return list;
+        }
+
+        if (desiredAxis && desiredTone) candidates = collect(desiredAxis, desiredTone, true);
+        if (!candidates.length && desiredAxis) candidates = collect(desiredAxis, null, true);
+        if (!candidates.length && desiredTone) candidates = collect(null, desiredTone, true);
+        if (!candidates.length) candidates = collect(null, null, true);
+        if (!candidates.length) candidates = collect(null, null, false);
+        if (!candidates.length) break;
+
+        var weights = [];
+        var totalW = 0;
+        for (var w = 0; w < candidates.length; w++) {
+          var cev = candidates[w];
+          var wt = 1.0;
+          if (Array.isArray(cev.domains)) {
+            for (var d = 0; d < cev.domains.length; d++) {
+              if (domainKeys.indexOf(cev.domains[d]) !== -1) wt += 2.2;
+            }
+          }
+          if (snap.severity >= 3 && cev.severity >= 3) wt += 1.6;
+          if (cev.axis === targetAxis) wt += 0.8;
+          weights.push(wt);
+          totalW += wt;
+        }
+
+        var roll = rng() * totalW;
+        var chosen = candidates[candidates.length - 1];
+        for (var wi = 0; wi < candidates.length; wi++) {
+          roll -= weights[wi];
+          if (roll <= 0) { chosen = candidates[wi]; break; }
+        }
+
+        usedIds[chosen.id] = true;
+        if (chosen.tag) tagLastPeriod[chosen.tag] = i;
+
+        var evText = typeof chosen.text === 'function'
+          ? chosen.text({ rng: rng, age: curAge, stage: stage, state: state })
+          : String(chosen.text);
+
+        if (chosen.effects) {
+          for (var ek in chosen.effects) {
+            if (ek === 'nextStage') stage = chosen.effects.nextStage;
+            else state[ek] = Boolean(chosen.effects[ek]);
+          }
+        }
+
+        var eventDate = pickUniqueDate(rng, snap.startDate, snap.endDate, usedMonthDays);
+        var dateLabel = josa.formatDateKo(eventDate);
+        var axisObj = cfg.AXES.filter(function (a) { return a.id === chosen.axis; })[0] || cfg.AXES[0];
+
+        var evRecord = {
+          id: chosen.id,
+          periodIndex: snap.index,
+          timestamp: eventDate.getTime(),
+          date: dateLabel,
+          monthDayKey: josa.formatMonthDayKey(eventDate),
+          ageAtEvent: curAge,
+          stageAtEvent: stage,
+          axis: chosen.axis,
+          axisLabel: axisObj.label,
+          tone: chosen.tone,
+          severity: chosen.severity || 2,
+          text: evText,
+          line: dateLabel + ' [' + axisObj.label + '] — ' + evText
+        };
+        items.push(evRecord);
+        flatEvents.push(evRecord);
+      }
+
+      items.sort(function (a, b) { return a.timestamp - b.timestamp; });
+
+      var periodTitle = snap.resolution === 'year'
+        ? snap.startDate.getFullYear() + '년 (' + (i + 1) + '년차 · ' + curAge + '세)'
+        : (snap.resolution === 'month'
+          ? josa.formatMonthKo(snap.startDate)
+          : josa.formatDateKo(snap.startDate) + ' ~ ' + josa.formatDateKo(snap.endDate));
+
+      var primaryAxisLabel = items[0] ? items[0].axisLabel : (cfg.AXES[axisIdx] || cfg.AXES[0]).label;
+      periodsOut.push({
+        index: snap.index,
+        title: periodTitle,
+        resolution: snap.resolution,
+        age: curAge,
+        axis: items[0] ? items[0].axis : targetAxis,
+        axisLabel: primaryAxisLabel,
+        tone: targetTone,
+        deltas: snap.deltas,
+        summary: buildPeriodSummary(primaryAxisLabel, targetTone, items),
+        events: items
+      });
+    }
+
+    flatEvents.sort(function (a, b) { return a.timestamp - b.timestamp; });
+
+    var finalEndAge = worldline.timeline.length
+      ? age + Math.max(0, worldline.timeline[worldline.timeline.length - 1].endDate.getFullYear() - startYear)
+      : age;
+
+    return {
+      initialState: initialStateSnapshot,
+      finalState: { age: finalEndAge, stage: stageLabel(stage), tags: summarizeStateFlags(state) },
+      periods: periodsOut,
+      events: flatEvents
+    };
+  }
+
+  PFS.events = Object.freeze({
+    registerPool: registerPool,
+    listPools: listPools,
+    buildEventsForWorldline: buildEventsForWorldline
+  });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* ../src/logic/07-validator.js */
+(function (root) {
+  'use strict';
+
+  var PFS = root.PFS = root.PFS || {};
+  if (!PFS.config) {
+    throw new Error('[PFS.validator] 01-config.js가 먼저 로드되어야 합니다.');
+  }
+
+  var cfg = PFS.config;
+
+  function validateProfile(profile) {
+    var errors = [];
+    if (!profile || typeof profile !== 'object') {
+      return { ok: false, errors: ['profile 객체가 없습니다.'] };
+    }
+    var reqAxes = ['inertia', 'volatility', 'momentum', 'coupling', 'slack', 'sensitivity', 'entropyHint'];
+    if (!profile.latent || typeof profile.latent !== 'object') {
+      errors.push('profile.latent 객체가 없습니다.');
+    } else {
+      for (var i = 0; i < reqAxes.length; i++) {
+        var k = reqAxes[i];
+        var v = profile.latent[k];
+        if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1) {
+          errors.push('latent.' + k + ' 범위 오류: ' + v);
+        }
+      }
+    }
+    return { ok: errors.length === 0, errors: errors };
+  }
+
+  function validateEvents(eventResult) {
+    var errors = [];
+    var warnings = [];
+    if (!eventResult || !Array.isArray(eventResult.events)) {
+      return { ok: false, errors: ['events 배열이 없습니다.'], warnings: warnings };
+    }
+
+    var seenIds = {};
+    var seenTexts = {};
+    var seenMonthDays = {};
+    var prevTs = -Infinity;
+    var datePattern = /^\d{4}년 \d{1,2}월 \d{1,2}일$/;
+
+    for (var i = 0; i < eventResult.events.length; i++) {
+      var ev = eventResult.events[i];
+      var txt = String(ev.text || '');
+
+      if (!datePattern.test(ev.date || '')) errors.push('날짜 형식 오류: ' + ev.date);
+      if (typeof ev.timestamp === 'number' && ev.timestamp < prevTs) {
+        errors.push('날짜 오름차순 위반: ' + ev.line);
+      }
+      prevTs = ev.timestamp;
+
+      if (seenIds[ev.id]) errors.push('중복 사건 ID: ' + ev.id);
+      seenIds[ev.id] = true;
+
+      if (seenTexts[txt]) errors.push('중복 사건 문장: ' + txt);
+      seenTexts[txt] = true;
+
+      if (ev.monthDayKey) {
+        if (seenMonthDays[ev.monthDayKey]) warnings.push('동일 월·일 중복: ' + ev.date);
+        seenMonthDays[ev.monthDayKey] = true;
+      }
+
+      if (/(?:을를|를을|이가|가이|은는|는은|으로로)/.test(txt)) {
+        errors.push('조사 오류 의심: ' + txt);
+      }
+
+      for (var p = 0; p < cfg.BANNED_POETIC_WORDS.length; p++) {
+        if (txt.indexOf(cfg.BANNED_POETIC_WORDS[p]) !== -1) errors.push('소설형 금칙어(' + cfg.BANNED_POETIC_WORDS[p] + '): ' + txt);
+      }
+      for (var t = 0; t < cfg.BANNED_TRIVIAL_PHRASES.length; t++) {
+        if (txt.indexOf(cfg.BANNED_TRIVIAL_PHRASES[t]) !== -1) errors.push('사소한 잡무 금칙어(' + cfg.BANNED_TRIVIAL_PHRASES[t] + '): ' + txt);
+      }
+      for (var v = 0; v < cfg.BANNED_VAGUE_SUBSTRINGS.length; v++) {
+        if (txt.indexOf(cfg.BANNED_VAGUE_SUBSTRINGS[v]) !== -1) errors.push('모호 표현 금칙어(' + cfg.BANNED_VAGUE_SUBSTRINGS[v] + '): ' + txt);
+      }
+      if (ev.stageAtEvent === 'teen' || (ev.ageAtEvent !== undefined && ev.ageAtEvent <= 18)) {
+        for (var a = 0; a < cfg.ADULT_ONLY_KEYWORDS.length; a++) {
+          if (txt.indexOf(cfg.ADULT_ONLY_KEYWORDS[a]) !== -1) errors.push('미성년자 부적합 사건(' + cfg.ADULT_ONLY_KEYWORDS[a] + '): ' + txt);
+        }
+      }
+    }
+
+    return { ok: errors.length === 0, errors: errors, warnings: warnings };
+  }
+
+  function validateSimulationResult(result) {
+    var errors = [];
+    if (!result || !result.rank || !result.worldline) return { ok: false, errors: ['시뮬레이션 결과 구조 불완전'] };
+    if (!Number.isFinite(result.chosenScore)) errors.push('chosenScore 오류');
+    if (result.rank.rank < 1 || result.rank.rank > result.rank.totalRuns) errors.push('rank 범위 오류: ' + result.rank.rank);
+    if (!Array.isArray(result.worldline.timeline) || !result.worldline.timeline.length) errors.push('worldline.timeline 비어 있음');
+    return { ok: errors.length === 0, errors: errors };
+  }
+
+  PFS.validator = Object.freeze({
+    validateProfile: validateProfile,
+    validateEvents: validateEvents,
+    validateSimulationResult: validateSimulationResult
+  });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* ../src/infra/08-storage.js */
+(function (root) {
+  'use strict';
+
+  var PFS = root.PFS = root.PFS || {};
+  var STORAGE_KEY = 'pfs_history_v2';
+  var SCHEMA_VERSION = 2;
+  var MAX_ITEMS = 10;
+
+  function canUseStorage() {
+    try {
+      if (typeof localStorage === 'undefined') return false;
+      var k = '__pfs_probe__';
+      localStorage.setItem(k, '1');
+      localStorage.removeItem(k);
+      return true;
+    } catch (_) { return false; }
+  }
+
+  function loadHistory() {
+    if (!canUseStorage()) return [];
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return [];
+      var parsed = JSON.parse(raw);
+      if (!parsed || parsed.schemaVersion !== SCHEMA_VERSION || !Array.isArray(parsed.items)) return [];
+      return parsed.items;
+    } catch (_) { return []; }
+  }
+
+  function saveRun(entry) {
+    if (!canUseStorage() || !entry) return false;
+    try {
+      var items = loadHistory();
+      items.unshift({
+        id: 'run_' + Date.now(),
+        savedAt: new Date().toISOString(),
+        worldlineSeed: entry.worldlineSeed >>> 0,
+        masterSeed: entry.masterSeed >>> 0,
+        totalRuns: entry.totalRuns || 0,
+        horizonDays: entry.horizonDays || 0,
+        rank: entry.rank || null,
+        summaryText: String(entry.summaryText || '').slice(0, 240)
+      });
+      if (items.length > MAX_ITEMS) items.length = MAX_ITEMS;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: SCHEMA_VERSION, items: items }));
+      return true;
+    } catch (_) { return false; }
+  }
+
+  function triggerDownload(blob, filename) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function downloadText(text, filename) {
+    triggerDownload(new Blob([String(text || '')], { type: 'text/plain;charset=utf-8' }), filename || 'future_log.txt');
+  }
+
+  function downloadJSON(obj, filename) {
+    triggerDownload(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json;charset=utf-8' }), filename || 'future_log.json');
+  }
+
+  function escapeCsvCell(val) {
+    var s = String(val === null || val === undefined ? '' : val);
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  function downloadEventsCSV(events, filename) {
+    var header = ['날짜', '나이', '영역', '방향', '중요도', '사건 기록'];
+    var rows = [header.map(escapeCsvCell).join(',')];
+    var list = Array.isArray(events) ? events : [];
+    for (var i = 0; i < list.length; i++) {
+      var ev = list[i];
+      rows.push([ev.date, ev.ageAtEvent + '세', ev.axisLabel, ev.tone, ev.severity, ev.text].map(escapeCsvCell).join(','));
+    }
+    var csv = '\uFEFF' + rows.join('\r\n');
+    triggerDownload(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), filename || 'future_events.csv');
+  }
+
+  function copyText(text) {
+    var str = String(text || '');
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      return navigator.clipboard.writeText(str).then(function () { return true; }, function () { return fallbackCopy(str); });
+    }
+    return Promise.resolve(fallbackCopy(str));
+  }
+
+  function fallbackCopy(str) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = str;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand('copy');
+      ta.remove();
+      return Boolean(ok);
+    } catch (_) { return false; }
+  }
+
+  PFS.storage = Object.freeze({
+    loadHistory: loadHistory,
+    saveRun: saveRun,
+    downloadText: downloadText,
+    downloadJSON: downloadJSON,
+    downloadEventsCSV: downloadEventsCSV,
+    copyText: copyText
+  });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* ../src/infra/09-worker.js */
+(function (root) {
+  'use strict';
+
+  var PFS = root.PFS = root.PFS || {};
+  if (!PFS.rng || !PFS.engine) {
+    throw new Error('[PFS.worker] 02-rng.js, 05-engine.js가 먼저 로드되어야 합니다.');
+  }
+
+  var cachedBlobUrl = null;
+  var workerBlocked = false;
+
+  function getBlobUrl() {
+    if (cachedBlobUrl) return cachedBlobUrl;
+    var src = [
+      "'use strict';",
+      'var _rng = (' + PFS.rng.factory.toString() + ')();',
+      'var _eng = (' + PFS.engine.factory.toString() + ')(_rng);',
+      'self.onmessage = function(e) {',
+      '  var m = e.data;',
+      '  if (!m || m.type !== "run") return;',
+      '  var done = 0;',
+      '  var scores = new Float32Array(m.count);',
+      '  var chosenSeed = -1;',
+      '  var chosenScore = 0;',
+      '  while (done < m.count) {',
+      '    var batch = Math.min(m.chunkSize, m.count - done);',
+      '    var part = _eng.runRangeSync(m.latent, m.totalYears, m.offset + done, batch, m.workerSeed, m.targetGlobalIndex, m.stepsPerYear);',
+      '    scores.set(part.scores, done);',
+      '    if (part.chosenSeed !== -1) { chosenSeed = part.chosenSeed; chosenScore = part.chosenScore; }',
+      '    done += batch;',
+      '    self.postMessage({ type: "progress", workerId: m.workerId, delta: batch });',
+      '  }',
+      '  self.postMessage({ type: "done", workerId: m.workerId, scoresBuffer: scores.buffer, chosenSeed: chosenSeed, chosenScore: chosenScore }, [scores.buffer]);',
+      '};'
+    ].join('\n');
+    cachedBlobUrl = URL.createObjectURL(new Blob([src], { type: 'application/javascript' }));
+    return cachedBlobUrl;
+  }
+
+  function runSimulation(latent, horizonSpec, options, onProgress, onDone) {
+    var opts = options || {};
+    var totalRuns = Math.max(1000, Math.round(opts.totalRuns || 1000000));
+    var masterSeed = (opts.masterSeed >>> 0) || PFS.rng.getCryptoSeed();
+    var stepsPerYear = opts.stepsPerYear || 12;
+    var chunkSize = opts.chunkSize || 40000;
+    var substepsPerPeriod = opts.substepsPerPeriod || 4;
+    var histBins = opts.histBins || 40;
+
+    var canTryWorker = !workerBlocked && typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined';
+    if (!canTryWorker) {
+      return PFS.engine.runChunked(latent, horizonSpec, {
+        totalRuns: totalRuns, chunkSize: chunkSize, stepsPerYear: stepsPerYear,
+        substepsPerPeriod: substepsPerPeriod, histBins: histBins, masterSeed: masterSeed
+      }, onProgress, onDone);
+    }
+
+    var hw = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 2;
+    var workerCount = Math.max(1, Math.min(opts.maxWorkers || 4, hw, Math.floor(totalRuns / (opts.minRunsPerWorker || 100000)) || 1));
+    var targetGlobalIndex = Math.floor(PFS.rng.mulberry32(masterSeed ^ 0x27d4eb2f)() * totalRuns);
+    var workers = [];
+    var scoreChunks = new Array(workerCount);
+    var completedRuns = 0;
+    var finishedWorkers = 0;
+    var chosenSeed = masterSeed;
+    var chosenScore = 0;
+    var aborted = false;
+
+    function terminateAll() {
+      for (var i = 0; i < workers.length; i++) {
+        try { workers[i].terminate(); } catch (_) {}
+      }
+      workers = [];
+    }
+
+    function fallbackToMain() {
+      if (aborted) return;
+      aborted = true;
+      workerBlocked = true;
+      terminateAll();
+      PFS.engine.runChunked(latent, horizonSpec, {
+        totalRuns: totalRuns, chunkSize: chunkSize, stepsPerYear: stepsPerYear,
+        substepsPerPeriod: substepsPerPeriod, histBins: histBins, masterSeed: masterSeed
+      }, onProgress, onDone);
+    }
+
+    try {
+      var url = getBlobUrl();
+      var rem = totalRuns;
+      var offset = 0;
+      for (var w = 0; w < workerCount; w++) {
+        var count = Math.floor(rem / (workerCount - w));
+        rem -= count;
+        var worker = new Worker(url);
+        workers.push(worker);
+        worker.onmessage = function (e) {
+          if (aborted || !e.data) return;
+          var msg = e.data;
+          if (msg.type === 'progress') {
+            completedRuns += msg.delta;
+            if (typeof onProgress === 'function') onProgress(completedRuns, totalRuns);
+          } else if (msg.type === 'done') {
+            scoreChunks[msg.workerId] = new Float32Array(msg.scoresBuffer);
+            if (msg.chosenSeed !== -1) {
+              chosenSeed = msg.chosenSeed;
+              chosenScore = msg.chosenScore;
+            }
+            finishedWorkers++;
+            if (finishedWorkers === workerCount) {
+              terminateAll();
+              var rank = PFS.engine.computeExactRank(scoreChunks, chosenScore);
+              var hist = PFS.engine.computeHistogram(scoreChunks, histBins);
+              var worldline = PFS.engine.reintegrateWorldline(latent, horizonSpec, chosenSeed, substepsPerPeriod);
+              onDone({
+                masterSeed: masterSeed, targetGlobalIndex: targetGlobalIndex, worldlineSeed: chosenSeed,
+                chosenScore: chosenScore, rank: rank, histogram: hist, worldline: worldline,
+                mode: 'worker(' + workerCount + ')'
+              });
+            }
+          }
+        };
+        worker.onerror = fallbackToMain;
+        worker.postMessage({
+          type: 'run', workerId: w, offset: offset, count: count,
+          workerSeed: masterSeed, targetGlobalIndex: targetGlobalIndex,
+          latent: latent, totalYears: horizonSpec.totalYears,
+          stepsPerYear: stepsPerYear, chunkSize: chunkSize
+        });
+        offset += count;
+      }
+      return function cancel() { aborted = true; terminateAll(); };
+    } catch (_) {
+      workerBlocked = true;
+      terminateAll();
+      return PFS.engine.runChunked(latent, horizonSpec, {
+        totalRuns: totalRuns, chunkSize: chunkSize, stepsPerYear: stepsPerYear,
+        substepsPerPeriod: substepsPerPeriod, histBins: histBins, masterSeed: masterSeed
+      }, onProgress, onDone);
+    }
+  }
+
+  PFS.worker = Object.freeze({ runSimulation: runSimulation });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* ../src/data/custom-pack.example.js */
+(function (root) {
+  'use strict';
+
+  var PFS = root.PFS = root.PFS || {};
+  if (!PFS.events) return;
+
+  PFS.events.registerPool('dev', {
+    pos: [
+      '클라우드 인프라 비용을 35% 절감한 아키텍처 전환 작업을 완료해 기술 발표에 선정됐다.'
+    ],
+    neg: [
+      '외부 API 버전 종료 공지 대응이 늦어져 3일간 비상 패치 작업을 진행했다.'
+    ]
+  });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+
+<script>
+(function () {
+  'use strict';
+
+  var lastRes = null;
+  var lastEv = null;
+  var lastText = '';
+  var activeAxis = 'all';
+  var cancelFn = null;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var barWrap = $('barWrap');
+  var bar = $('bar');
+  var statusEl = $('status');
+  var resultPanel = $('resultPanel');
+  var metaBox = $('metaBox');
+  var timelineOut = $('timelineOut');
+
+  function esc(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function buildPlainText(res, evRes) {
+    var lines = [
+      '[세계선] #' + res.rank.rank.toLocaleString('ko-KR') + ' / ' + res.rank.totalRuns.toLocaleString('ko-KR')
+        + ' (상위 ' + res.rank.topPercentile + '%) · 시드 ' + res.worldlineSeed,
+      '[상태 변화] 시작: ' + evRes.initialState.age + '세 · ' + evRes.initialState.stage
+        + (evRes.initialState.tags.length ? ' (' + evRes.initialState.tags.join(', ') + ')' : '')
+        + ' -> 종료: ' + evRes.finalState.age + '세 · ' + evRes.finalState.stage
+        + (evRes.finalState.tags.length ? ' (' + evRes.finalState.tags.join(', ') + ')' : ''),
+      ''
+    ];
+    if ($('viewMode').value === 'flat') {
+      evRes.events.forEach(function (ev) { lines.push(ev.line); });
+    } else {
+      evRes.periods.forEach(function (p) {
+        lines.push('[' + p.title + '] ' + p.summary);
+        p.events.forEach(function (ev) { lines.push('- ' + ev.line); });
+        lines.push('');
+      });
+    }
+    return lines.join('\n').trim();
+  }
+
+  function render() {
+    if (!lastRes || !lastEv) return;
+    resultPanel.style.display = 'block';
+
+    var initTags = lastEv.initialState.tags.length ? ' · ' + lastEv.initialState.tags.join(', ') : '';
+    var endTags = lastEv.finalState.tags.length ? ' · ' + lastEv.finalState.tags.join(', ') : '';
+    var vEv = PFS.validator.validateEvents(lastEv);
+
+    metaBox.innerHTML =
+      '<div class="meta-item"><strong>추첨 세계선</strong>#' + lastRes.rank.rank.toLocaleString('ko-KR') + ' / ' + lastRes.rank.totalRuns.toLocaleString('ko-KR') + ' (상위 ' + lastRes.rank.topPercentile + '%) · 시드 ' + lastRes.worldlineSeed + '</div>' +
+      '<div class="meta-item"><strong>상태 변화 (' + lastRes.mode + ')</strong>' + esc(lastEv.initialState.age + '세 ' + lastEv.initialState.stage + initTags) + ' → ' + esc(lastEv.finalState.age + '세 ' + lastEv.finalState.stage + endTags) + '</div>';
+
+    var mode = $('viewMode').value;
+    var html = '';
+
+    if (mode === 'flat') {
+      var list = lastEv.events.filter(function (ev) { return activeAxis === 'all' || ev.axis === activeAxis; });
+      if (!list.length) {
+        html = '<p class="status">선택한 영역의 사건이 없습니다.</p>';
+      } else {
+        html = '<div class="year-card">';
+        list.forEach(function (ev) {
+          var sevMark = ev.severity >= 3 ? '<span class="sev-3">★ 핵심</span>' : '';
+          html += '<div class="ev-row">' +
+            '<div class="ev-date">' + esc(ev.date) + '</div>' +
+            '<div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div>' +
+            '<div class="ev-text">' + esc(ev.text) + sevMark + '</div>' +
+          '</div>';
+        });
+        html += '</div>';
+      }
+    } else {
+      lastEv.periods.forEach(function (p) {
+        var evs = p.events.filter(function (ev) { return activeAxis === 'all' || ev.axis === activeAxis; });
+        if (!evs.length) return;
+        html += '<div class="year-card">' +
+          '<div class="year-head"><div class="year-title">' + esc(p.title) + '</div></div>' +
+          '<div class="year-sum">' + esc(p.summary) + '</div>';
+        evs.forEach(function (ev) {
+          var sevMark = ev.severity >= 3 ? '<span class="sev-3">★ 핵심</span>' : '';
+          html += '<div class="ev-row">' +
+            '<div class="ev-date">' + esc(ev.date) + '</div>' +
+            '<div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div>' +
+            '<div class="ev-text">' + esc(ev.text) + sevMark + '</div>' +
+          '</div>';
+        });
+        html += '</div>';
+      });
+    }
+
+    timelineOut.innerHTML = html;
+    lastText = buildPlainText(lastRes, lastEv);
+    statusEl.textContent = '완료 · 사건 ' + lastEv.events.length + '건 · 품질검증 ' + (vEv.ok ? '통과 (오류 0건)' : '오류 ' + vEv.errors.length + '건');
+  }
+
+  function execute(forceRandomSeed) {
+    if (cancelFn) { cancelFn(); cancelFn = null; }
+
+    var manualFlags = {};
+    if ($('chkRel').checked) manualFlags.inRelationship = true;
+    if ($('chkMar').checked) manualFlags.isMarried = true;
+    if ($('chkSolo').checked) manualFlags.livesAlone = true;
+    if ($('chkLic').checked) manualFlags.hasLicense = true;
+    if ($('chkDebt').checked) manualFlags.hasDebt = true;
+
+    var profile = PFS.profiler.analyze($('bio').value, {
+      age: $('age').value || undefined,
+      stage: $('stage').value || undefined,
+      flags: manualFlags
+    });
+
+    var pCheck = PFS.validator.validateProfile(profile);
+    if (!pCheck.ok) {
+      statusEl.textContent = '입력 분석 오류: ' + pCheck.errors.join(', ');
+      return;
+    }
+
+    var spec = PFS.engine.computeHorizonSpec(new Date(), Number($('days').value) || 1825, 'auto');
+    var totalRuns = Number($('runs').value) || 1000000;
+    var seedRaw = $('seed').value.trim();
+    var masterSeed = (!forceRandomSeed && /^\d+$/.test(seedRaw)) ? (parseInt(seedRaw, 10) >>> 0) : 0;
+
+    barWrap.style.display = 'block';
+    bar.style.width = '0%';
+    statusEl.textContent = '시뮬레이션 진행 중... 0.0%';
+
+    cancelFn = PFS.worker.runSimulation(
+      profile.latent,
+      spec,
+      { totalRuns: totalRuns, masterSeed: masterSeed },
+      function (done, total) {
+        var pct = (done * 100) / total;
+        bar.style.width = pct.toFixed(1) + '%';
+        statusEl.textContent = '시뮬레이션 진행 중... ' + pct.toFixed(1) + '% (' + done.toLocaleString('ko-KR') + ' / ' + total.toLocaleString('ko-KR') + ')';
+      },
+      function (res) {
+        cancelFn = null;
+        bar.style.width = '100%';
+        setTimeout(function () { barWrap.style.display = 'none'; }, 350);
+
+        lastRes = res;
+        lastEv = PFS.events.buildEventsForWorldline(profile, res.worldline);
+        render();
+
+        ['rerunBtn', 'copyBtn', 'csvBtn', 'txtBtn'].forEach(function (id) { $(id).disabled = false; });
+
+        PFS.storage.saveRun({
+          worldlineSeed: res.worldlineSeed,
+          masterSeed: res.masterSeed,
+          totalRuns: res.rank.totalRuns,
+          horizonDays: spec.totalDays,
+          rank: res.rank,
+          summaryText: lastEv.events[0] ? lastEv.events[0].line : ''
+        });
+      }
+    );
+  }
+
+  $('runBtn').addEventListener('click', function () { execute(false); });
+  $('rerunBtn').addEventListener('click', function () { execute(true); });
+  $('viewMode').addEventListener('change', render);
+  $('filterRow').addEventListener('click', function (e) {
+    var target = e.target;
+    if (!target || !target.dataset || !target.dataset.axis) return;
+    activeAxis = target.dataset.axis;
+    var pills = this.querySelectorAll('.pill');
+    for (var i = 0; i < pills.length; i++) pills[i].classList.remove('on');
+    target.classList.add('on');
+    render();
+  });
+  $('copyBtn').addEventListener('click', function () {
+    if (!lastText) return;
+    PFS.storage.copyText(lastText).then(function (ok) {
+      statusEl.textContent = ok ? '결과를 클립보드에 복사했습니다.' : '복사에 실패했습니다.';
+    });
+  });
+  $('csvBtn').addEventListener('click', function () {
+    if (lastEv) PFS.storage.downloadEventsCSV(lastEv.events, 'future_events_v2.csv');
+  });
+  $('txtBtn').addEventListener('click', function () {
+    if (lastText) PFS.storage.downloadText(lastText, 'future_events_v2.txt');
+  });
+})();
+</script>
+</body>
+</html>

@@ -3,35 +3,157 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>PFS 부속 모듈 연결 예시</title>
+<title>미래 사건 기록 시뮬레이터 v2 (오프라인)</title>
 <style>
-  body { font-family: system-ui, 'Malgun Gothic', sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 24px; line-height: 1.6; }
-  .wrap { max-width: 820px; margin: 0 auto; }
-  textarea, select, input { width: 100%; box-sizing: border-box; background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 8px; padding: 10px; font-family: inherit; }
-  button { margin-top: 10px; margin-right: 6px; padding: 9px 16px; border: 0; border-radius: 8px; background: #38bdf8; color: #0f172a; font-weight: 700; cursor: pointer; }
-  button.sec { background: #334155; color: #e2e8f0; }
-  pre { background: #020617; border: 1px solid #1e293b; border-radius: 8px; padding: 14px; white-space: pre-wrap; word-break: keep-all; font-size: 13px; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
-  .meta { font-size: 12px; color: #94a3b8; margin-top: 8px; }
+  :root {
+    --bg: #0b1120; --panel: #111827; --card: #162033; --border: #263449;
+    --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8;
+    --pos: #34d399; --neg: #f87171; --neu: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 16px 56px; font-family: system-ui, 'Pretendard', 'Malgun Gothic', sans-serif; background: var(--bg); color: var(--text); line-height: 1.55; }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: -0.02em; }
+  .sub { margin: 0 0 18px; font-size: 13px; color: var(--muted); }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+  textarea, select, input[type="number"], input[type="text"] {
+    width: 100%; background: #0f172a; color: var(--text); border: 1px solid #334155;
+    border-radius: 8px; padding: 9px 11px; font-family: inherit; font-size: 14px;
+  }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+  @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+  .checks { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; font-size: 13px; color: #cbd5e1; }
+  .checks label { display: flex; align-items: center; gap: 6px; margin: 0; cursor: pointer; font-size: 13px; color: #cbd5e1; }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; align-items: center; }
+  button {
+    padding: 9px 16px; border: 0; border-radius: 8px; background: var(--accent); color: #082f49;
+    font-weight: 700; font-size: 13px; cursor: pointer;
+  }
+  button.sec { background: #263449; color: var(--text); font-weight: 600; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .status { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .bar-wrap { height: 6px; background: #1e293b; border-radius: 99px; overflow: hidden; margin-top: 8px; display: none; }
+  .bar { height: 100%; width: 0%; background: var(--accent); transition: width 0.08s linear; }
+  .meta-box { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; font-size: 13px; }
+  @media (max-width: 640px) { .meta-box { grid-template-columns: 1fr; } }
+  .meta-item { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+  .meta-item strong { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+  .toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+  .pill-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill { padding: 5px 10px; font-size: 12px; border-radius: 99px; background: #1e293b; color: #cbd5e1; border: 1px solid #334155; cursor: pointer; }
+  .pill.on { background: var(--accent); color: #082f49; border-color: var(--accent); font-weight: 700; }
+  .year-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+  .year-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; border-bottom: 1px solid #263449; padding-bottom: 6px; margin-bottom: 8px; }
+  .year-title { font-weight: 700; font-size: 15px; }
+  .year-sum { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+  .ev-row { display: grid; grid-template-columns: 118px 72px 1fr; gap: 8px; padding: 7px 0; border-top: 1px dashed #243247; font-size: 14px; align-items: baseline; }
+  .ev-row:first-of-type { border-top: 0; }
+  @media (max-width: 640px) { .ev-row { grid-template-columns: 1fr; gap: 2px; } }
+  .ev-date { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; color: #cbd5e1; }
+  .ev-badge { font-size: 11px; font-weight: 700; text-align: center; padding: 2px 6px; border-radius: 5px; display: inline-block; width: fit-content; }
+  .tone-pos { background: rgba(52,211,153,0.14); color: var(--pos); }
+  .tone-neg { background: rgba(248,113,113,0.14); color: var(--neg); }
+  .tone-neu { background: rgba(251,191,36,0.14); color: var(--neu); }
+  .ev-text { color: #f1f5f9; word-break: keep-all; }
+  .sev-3 { color: #fde68a; font-weight: 700; font-size: 11px; margin-left: 5px; }
+  .disclaimer { font-size: 11.5px; color: #64748b; margin-top: 16px; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h2>PFS 모듈형 부속 코드 실행 예시</h2>
-  <p class="meta">Git·Node·API 키 없이 더블클릭(file://)만으로 100만 회 시뮬레이션과 날짜별 사건 기록을 실행합니다.</p>
-  <textarea id="bio" rows="4">29세 백엔드 개발자. 야근이 가끔 있지만 운동은 꾸준히 하고 있음. 2년 내 이직을 고민 중이고 비상금을 모으는 중이다.</textarea>
-  <div class="row">
-    <div><label class="meta">예측 기간(일)</label><input id="days" type="number" value="1095" min="7" max="10950" /></div>
-    <div><label class="meta">시뮬레이션 횟수</label><select id="runs"><option value="100000">10만 회 (빠름)</option><option value="1000000" selected>100만 회</option></select></div>
+  <h1>미래 사건 기록 시뮬레이터 v2</h1>
+  <p class="sub">100% 오프라인 · API 키 없음 · 상태 머신 기반 확정 사건 로그 (소설·잡무·모호 표현·날짜 중복 배제)</p>
+
+  <div class="panel">
+    <label for="bio">자기소개 (성격, 하는 일, 습관, 고민 자유 입력)</label>
+    <textarea id="bio" rows="3">29세 백엔드 개발자. 야근이 가끔 있지만 운동은 꾸준히 하고 있음. 이직을 고민 중이고 비상금을 모으는 중이다.</textarea>
+
+    <div class="grid">
+      <div>
+        <label for="stage">현재 신분</label>
+        <select id="stage">
+          <option value="">자동 감지</option>
+          <option value="teen">중·고등학생</option>
+          <option value="student">대학생·대학원생</option>
+          <option value="jobseek">취업준비생</option>
+          <option value="worker">직장인</option>
+          <option value="business">프리랜서·사업가</option>
+        </select>
+      </div>
+      <div>
+        <label for="age">현재 나이 (선택)</label>
+        <input id="age" type="number" min="13" max="85" placeholder="비우면 자동 감지" />
+      </div>
+      <div>
+        <label for="days">시뮬레이션 기간</label>
+        <select id="days">
+          <option value="365">1년 (월별)</option>
+          <option value="1095">3년 (연도별)</option>
+          <option value="1825" selected>5년 (연도별)</option>
+          <option value="3650">10년 (연도별)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div>
+        <label for="runs">몬테카를로 횟수</label>
+        <select id="runs">
+          <option value="100000">10만 회 (빠름)</option>
+          <option value="1000000" selected>100만 회</option>
+        </select>
+      </div>
+      <div>
+        <label for="seed">시드 고정 (선택 · 재현용)</label>
+        <input id="seed" type="text" placeholder="비우면 매번 무작위" />
+      </div>
+      <div>
+        <label for="viewMode">결과 보기</label>
+        <select id="viewMode">
+          <option value="grouped" selected>연도·월별 요약 + 사건</option>
+          <option value="flat">날짜순 사건 기록만</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="checks">
+      <label><input id="chkRel" type="checkbox" /> 현재 연애 중</label>
+      <label><input id="chkMar" type="checkbox" /> 기혼</label>
+      <label><input id="chkSolo" type="checkbox" /> 자취·독립 거주</label>
+      <label><input id="chkLic" type="checkbox" /> 운전면허 보유</label>
+      <label><input id="chkDebt" type="checkbox" /> 상환 중인 대출 있음</label>
+    </div>
+
+    <div class="btns">
+      <button id="runBtn">100만 회 시뮬레이션 실행</button>
+      <button id="rerunBtn" class="sec" disabled>다른 세계선 뽑기</button>
+      <button id="copyBtn" class="sec" disabled>결과 복사</button>
+      <button id="csvBtn" class="sec" disabled>CSV 저장</button>
+      <button id="txtBtn" class="sec" disabled>TXT 저장</button>
+    </div>
+
+    <div class="bar-wrap" id="barWrap"><div class="bar" id="bar"></div></div>
+    <div id="status" class="status">대기 중</div>
   </div>
-  <button id="runBtn">시뮬레이션 실행</button>
-  <button id="csvBtn" class="sec" disabled>CSV 저장</button>
-  <button id="txtBtn" class="sec" disabled>TXT 저장</button>
-  <div id="status" class="meta">대기 중</div>
-  <pre id="output">여기에 날짜별 미래 사건 기록이 출력됩니다.</pre>
+
+  <div id="resultPanel" class="panel" style="display:none;">
+    <div id="metaBox" class="meta-box"></div>
+    <div class="toolbar">
+      <div class="pill-row" id="filterRow">
+        <span class="pill on" data-axis="all">전체</span>
+        <span class="pill" data-axis="work">일·학업</span>
+        <span class="pill" data-axis="finance">재정</span>
+        <span class="pill" data-axis="relation">관계</span>
+        <span class="pill" data-axis="health">건강·생활</span>
+      </div>
+    </div>
+    <div id="timelineOut"></div>
+  </div>
+
+  <p class="disclaimer">※ 브라우저 내부 수치 시뮬레이션으로 생성한 가상 사건 로그이며 실제 미래 예언이나 사실 보증이 아닙니다.</p>
 </div>
 
-<!-- Strict DAG load order: core -> logic -> infra -> data -->
 <script src="../src/core/01-config.js"></script>
 <script src="../src/core/02-rng.js"></script>
 <script src="../src/core/03-josa.js"></script>
@@ -46,58 +168,152 @@
 <script>
 (function () {
   'use strict';
-  var lastEvents = null;
+
+  var lastRes = null;
+  var lastEv = null;
   var lastText = '';
+  var activeAxis = 'all';
   var cancelFn = null;
 
-  var bioEl = document.getElementById('bio');
-  var daysEl = document.getElementById('days');
-  var runsEl = document.getElementById('runs');
-  var statusEl = document.getElementById('status');
-  var outputEl = document.getElementById('output');
-  var csvBtn = document.getElementById('csvBtn');
-  var txtBtn = document.getElementById('txtBtn');
+  var $ = function (id) { return document.getElementById(id); };
+  var barWrap = $('barWrap');
+  var bar = $('bar');
+  var statusEl = $('status');
+  var resultPanel = $('resultPanel');
+  var metaBox = $('metaBox');
+  var timelineOut = $('timelineOut');
 
-  document.getElementById('runBtn').addEventListener('click', function () {
+  function esc(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function buildPlainText(res, evRes) {
+    var lines = [
+      '[세계선] #' + res.rank.rank.toLocaleString('ko-KR') + ' / ' + res.rank.totalRuns.toLocaleString('ko-KR')
+        + ' (상위 ' + res.rank.topPercentile + '%) · 시드 ' + res.worldlineSeed,
+      '[상태 변화] 시작: ' + evRes.initialState.age + '세 · ' + evRes.initialState.stage
+        + (evRes.initialState.tags.length ? ' (' + evRes.initialState.tags.join(', ') + ')' : '')
+        + ' -> 종료: ' + evRes.finalState.age + '세 · ' + evRes.finalState.stage
+        + (evRes.finalState.tags.length ? ' (' + evRes.finalState.tags.join(', ') + ')' : ''),
+      ''
+    ];
+    if ($('viewMode').value === 'flat') {
+      evRes.events.forEach(function (ev) { lines.push(ev.line); });
+    } else {
+      evRes.periods.forEach(function (p) {
+        lines.push('[' + p.title + '] ' + p.summary);
+        p.events.forEach(function (ev) { lines.push('- ' + ev.line); });
+        lines.push('');
+      });
+    }
+    return lines.join('\n').trim();
+  }
+
+  function render() {
+    if (!lastRes || !lastEv) return;
+    resultPanel.style.display = 'block';
+
+    var initTags = lastEv.initialState.tags.length ? ' · ' + lastEv.initialState.tags.join(', ') : '';
+    var endTags = lastEv.finalState.tags.length ? ' · ' + lastEv.finalState.tags.join(', ') : '';
+    var vEv = PFS.validator.validateEvents(lastEv);
+
+    metaBox.innerHTML =
+      '<div class="meta-item"><strong>추첨 세계선</strong>#' + lastRes.rank.rank.toLocaleString('ko-KR') + ' / ' + lastRes.rank.totalRuns.toLocaleString('ko-KR') + ' (상위 ' + lastRes.rank.topPercentile + '%) · 시드 ' + lastRes.worldlineSeed + '</div>' +
+      '<div class="meta-item"><strong>상태 변화 (' + lastRes.mode + ')</strong>' + esc(lastEv.initialState.age + '세 ' + lastEv.initialState.stage + initTags) + ' → ' + esc(lastEv.finalState.age + '세 ' + lastEv.finalState.stage + endTags) + '</div>';
+
+    var mode = $('viewMode').value;
+    var html = '';
+
+    if (mode === 'flat') {
+      var list = lastEv.events.filter(function (ev) { return activeAxis === 'all' || ev.axis === activeAxis; });
+      if (!list.length) {
+        html = '<p class="status">선택한 영역의 사건이 없습니다.</p>';
+      } else {
+        html = '<div class="year-card">';
+        list.forEach(function (ev) {
+          var sevMark = ev.severity >= 3 ? '<span class="sev-3">★ 핵심</span>' : '';
+          html += '<div class="ev-row">' +
+            '<div class="ev-date">' + esc(ev.date) + '</div>' +
+            '<div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div>' +
+            '<div class="ev-text">' + esc(ev.text) + sevMark + '</div>' +
+          '</div>';
+        });
+        html += '</div>';
+      }
+    } else {
+      lastEv.periods.forEach(function (p) {
+        var evs = p.events.filter(function (ev) { return activeAxis === 'all' || ev.axis === activeAxis; });
+        if (!evs.length) return;
+        html += '<div class="year-card">' +
+          '<div class="year-head"><div class="year-title">' + esc(p.title) + '</div></div>' +
+          '<div class="year-sum">' + esc(p.summary) + '</div>';
+        evs.forEach(function (ev) {
+          var sevMark = ev.severity >= 3 ? '<span class="sev-3">★ 핵심</span>' : '';
+          html += '<div class="ev-row">' +
+            '<div class="ev-date">' + esc(ev.date) + '</div>' +
+            '<div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div>' +
+            '<div class="ev-text">' + esc(ev.text) + sevMark + '</div>' +
+          '</div>';
+        });
+        html += '</div>';
+      });
+    }
+
+    timelineOut.innerHTML = html;
+    lastText = buildPlainText(lastRes, lastEv);
+    statusEl.textContent = '완료 · 사건 ' + lastEv.events.length + '건 · 품질검증 ' + (vEv.ok ? '통과 (오류 0건)' : '오류 ' + vEv.errors.length + '건');
+  }
+
+  function execute(forceRandomSeed) {
     if (cancelFn) { cancelFn(); cancelFn = null; }
-    var profile = PFS.profiler.analyze(bioEl.value);
+
+    var manualFlags = {};
+    if ($('chkRel').checked) manualFlags.inRelationship = true;
+    if ($('chkMar').checked) manualFlags.isMarried = true;
+    if ($('chkSolo').checked) manualFlags.livesAlone = true;
+    if ($('chkLic').checked) manualFlags.hasLicense = true;
+    if ($('chkDebt').checked) manualFlags.hasDebt = true;
+
+    var profile = PFS.profiler.analyze($('bio').value, {
+      age: $('age').value || undefined,
+      stage: $('stage').value || undefined,
+      flags: manualFlags
+    });
+
     var pCheck = PFS.validator.validateProfile(profile);
     if (!pCheck.ok) {
-      outputEl.textContent = '프로필 오류: ' + pCheck.errors.join(', ');
+      statusEl.textContent = '입력 분석 오류: ' + pCheck.errors.join(', ');
       return;
     }
 
-    var spec = PFS.engine.computeHorizonSpec(new Date(), Number(daysEl.value) || 365, 'auto');
-    var totalRuns = Number(runsEl.value) || 100000;
-    statusEl.textContent = '시뮬레이션 진행 중... 0%';
+    var spec = PFS.engine.computeHorizonSpec(new Date(), Number($('days').value) || 1825, 'auto');
+    var totalRuns = Number($('runs').value) || 1000000;
+    var seedRaw = $('seed').value.trim();
+    var masterSeed = (!forceRandomSeed && /^\d+$/.test(seedRaw)) ? (parseInt(seedRaw, 10) >>> 0) : 0;
+
+    barWrap.style.display = 'block';
+    bar.style.width = '0%';
+    statusEl.textContent = '시뮬레이션 진행 중... 0.0%';
 
     cancelFn = PFS.worker.runSimulation(
       profile.latent,
       spec,
-      { totalRuns: totalRuns },
+      { totalRuns: totalRuns, masterSeed: masterSeed },
       function (done, total) {
-        statusEl.textContent = '시뮬레이션 진행 중... ' + ((done * 100) / total).toFixed(1) + '% (' + done.toLocaleString('ko-KR') + ' / ' + total.toLocaleString('ko-KR') + ')';
+        var pct = (done * 100) / total;
+        bar.style.width = pct.toFixed(1) + '%';
+        statusEl.textContent = '시뮬레이션 진행 중... ' + pct.toFixed(1) + '% (' + done.toLocaleString('ko-KR') + ' / ' + total.toLocaleString('ko-KR') + ')';
       },
       function (res) {
         cancelFn = null;
-        var evRes = PFS.events.buildEventsForWorldline(profile, res.worldline);
-        var vSim = PFS.validator.validateSimulationResult(res);
-        var vEv = PFS.validator.validateEvents(evRes);
+        bar.style.width = '100%';
+        setTimeout(function () { barWrap.style.display = 'none'; }, 350);
 
-        var lines = [
-          '[실행 정보] 세계선 #' + res.rank.rank.toLocaleString('ko-KR') + ' / ' + res.rank.totalRuns.toLocaleString('ko-KR')
-          + ' (상위 ' + res.rank.topPercentile + '%) · 엔진: ' + res.mode + ' · 시드: ' + res.worldlineSeed,
-          '[검증] 시뮬레이션=' + (vSim.ok ? 'OK' : 'ERR') + ', 사건=' + (vEv.ok ? 'OK' : 'ERR') + (vEv.warnings.length ? ' (경고 ' + vEv.warnings.length + '건)' : ''),
-          ''
-        ];
-        evRes.events.forEach(function (ev) { lines.push(ev.line); });
+        lastRes = res;
+        lastEv = PFS.events.buildEventsForWorldline(profile, res.worldline);
+        render();
 
-        lastEvents = evRes.events;
-        lastText = lines.join('\n');
-        outputEl.textContent = lastText;
-        statusEl.textContent = '완료 (' + evRes.events.length + '건 생성)';
-        csvBtn.disabled = false;
-        txtBtn.disabled = false;
+        ['rerunBtn', 'copyBtn', 'csvBtn', 'txtBtn'].forEach(function (id) { $(id).disabled = false; });
 
         PFS.storage.saveRun({
           worldlineSeed: res.worldlineSeed,
@@ -105,17 +321,35 @@
           totalRuns: res.rank.totalRuns,
           horizonDays: spec.totalDays,
           rank: res.rank,
-          summaryText: evRes.events[0] ? evRes.events[0].line : ''
+          summaryText: lastEv.events[0] ? lastEv.events[0].line : ''
         });
       }
     );
-  });
+  }
 
-  csvBtn.addEventListener('click', function () {
-    if (lastEvents) PFS.storage.downloadEventsCSV(lastEvents, 'future_events.csv');
+  $('runBtn').addEventListener('click', function () { execute(false); });
+  $('rerunBtn').addEventListener('click', function () { execute(true); });
+  $('viewMode').addEventListener('change', render);
+  $('filterRow').addEventListener('click', function (e) {
+    var target = e.target;
+    if (!target || !target.dataset || !target.dataset.axis) return;
+    activeAxis = target.dataset.axis;
+    var pills = this.querySelectorAll('.pill');
+    for (var i = 0; i < pills.length; i++) pills[i].classList.remove('on');
+    target.classList.add('on');
+    render();
   });
-  txtBtn.addEventListener('click', function () {
-    if (lastText) PFS.storage.downloadText(lastText, 'future_events.txt');
+  $('copyBtn').addEventListener('click', function () {
+    if (!lastText) return;
+    PFS.storage.copyText(lastText).then(function (ok) {
+      statusEl.textContent = ok ? '결과를 클립보드에 복사했습니다.' : '복사에 실패했습니다.';
+    });
+  });
+  $('csvBtn').addEventListener('click', function () {
+    if (lastEv) PFS.storage.downloadEventsCSV(lastEv.events, 'future_events_v2.csv');
+  });
+  $('txtBtn').addEventListener('click', function () {
+    if (lastText) PFS.storage.downloadText(lastText, 'future_events_v2.txt');
   });
 })();
 </script>

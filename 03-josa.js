@@ -3,21 +3,13 @@
 
   var PFS = root.PFS = root.PFS || {};
 
-  // Ending sound classification for digits 0..9 in Korean reading
   var DIGIT_BATCHIM = [true, true, false, true, false, false, true, true, true, false];
   var DIGIT_RIEUL = [false, true, false, false, false, false, false, true, true, false];
-
-  // Conservative letter-by-letter reading for trailing Latin characters
-  var ALPHA_BATCHIM = {
-    l: true, m: true, n: true, r: true
-  };
-  var ALPHA_RIEUL = {
-    l: true, r: true
-  };
+  var ALPHA_BATCHIM = { l: true, m: true, n: true, r: true };
+  var ALPHA_RIEUL = { l: true, r: true };
 
   function stripTrailingDecor(text) {
     var s = String(text || '').trim();
-    // Strip trailing parentheses like "(2027)" first if something precedes it
     if (/[)\]]$/.test(s)) {
       var stripped = s.replace(/\s*[(\[][^()\[\]]*[)\]]$/, '').trim();
       if (stripped) s = stripped;
@@ -32,28 +24,18 @@
     var ch = s.charAt(s.length - 1);
     var code = s.charCodeAt(s.length - 1);
 
-    // Hangul syllable
     if (code >= 0xac00 && code <= 0xd7a3) {
       var jong = (code - 0xac00) % 28;
       return { hasBatchim: jong !== 0, isRieul: jong === 8, known: true };
     }
-
-    // ASCII digit
     if (ch >= '0' && ch <= '9') {
       var d = ch.charCodeAt(0) - 48;
       return { hasBatchim: DIGIT_BATCHIM[d], isRieul: DIGIT_RIEUL[d], known: true };
     }
-
-    // ASCII letter
     if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
       var lower = ch.toLowerCase();
-      return {
-        hasBatchim: Boolean(ALPHA_BATCHIM[lower]),
-        isRieul: Boolean(ALPHA_RIEUL[lower]),
-        known: true
-      };
+      return { hasBatchim: Boolean(ALPHA_BATCHIM[lower]), isRieul: Boolean(ALPHA_RIEUL[lower]), known: true };
     }
-
     return { hasBatchim: false, isRieul: false, known: false };
   }
 
@@ -90,13 +72,19 @@
     return w + pick(w, pairKey);
   }
 
-  // Safe framing helper: eliminates awkward particle mismatch on arbitrary user tokens
-  function frameKeyword(keyword, mode) {
-    var clean = String(keyword || '').replace(/[「」"'<>]/g, '').trim();
-    if (!clean) return '';
-    if (mode === 'subject') return '「' + clean + '」 관련 일';
-    if (mode === 'topic') return '「' + clean + '」 관련 사안';
-    return '「' + clean + '」 관련';
+  function formatComma(num) {
+    return Math.round(Number(num) || 0).toLocaleString('ko-KR');
+  }
+
+  function formatKRW(manWon) {
+    var val = Math.round(Number(manWon) || 0);
+    if (val >= 10000) {
+      var eok = Math.floor(val / 10000);
+      var rem = val % 10000;
+      if (rem === 0) return eok + '억 원';
+      return eok + '억 ' + formatComma(rem) + '만 원';
+    }
+    return formatComma(val) + '만 원';
   }
 
   function formatDateKo(dateObj) {
@@ -109,12 +97,19 @@
     return dateObj.getFullYear() + '년 ' + (dateObj.getMonth() + 1) + '월';
   }
 
+  function formatMonthDayKey(dateObj) {
+    if (!dateObj || typeof dateObj.getFullYear !== 'function') return '';
+    return (dateObj.getMonth() + 1) + '-' + dateObj.getDate();
+  }
+
   PFS.josa = Object.freeze({
     inspectEnd: inspectEnd,
     pick: pick,
     attach: attach,
-    frameKeyword: frameKeyword,
+    formatComma: formatComma,
+    formatKRW: formatKRW,
     formatDateKo: formatDateKo,
-    formatMonthKo: formatMonthKo
+    formatMonthKo: formatMonthKo,
+    formatMonthDayKey: formatMonthDayKey
   });
 })(typeof window !== 'undefined' ? window : globalThis);

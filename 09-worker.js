@@ -33,13 +33,10 @@
       '  self.postMessage({ type: "done", workerId: m.workerId, scoresBuffer: scores.buffer, chosenSeed: chosenSeed, chosenScore: chosenScore }, [scores.buffer]);',
       '};'
     ].join('\n');
-    var blob = new Blob([src], { type: 'application/javascript' });
-    cachedBlobUrl = URL.createObjectURL(blob);
+    cachedBlobUrl = URL.createObjectURL(new Blob([src], { type: 'application/javascript' }));
     return cachedBlobUrl;
   }
 
-  // Runs 1,000,000 Monte Carlo trials across parallel Blob Web Workers.
-  // Falls back seamlessly to chunked main-thread execution on restricted file:// environments.
   function runSimulation(latent, horizonSpec, options, onProgress, onDone) {
     var opts = options || {};
     var totalRuns = Math.max(1000, Math.round(opts.totalRuns || 1000000));
@@ -49,26 +46,17 @@
     var substepsPerPeriod = opts.substepsPerPeriod || 4;
     var histBins = opts.histBins || 40;
 
-    var canTryWorker = !workerBlocked
-      && typeof Worker !== 'undefined'
-      && typeof Blob !== 'undefined'
-      && typeof URL !== 'undefined';
-
+    var canTryWorker = !workerBlocked && typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined';
     if (!canTryWorker) {
       return PFS.engine.runChunked(latent, horizonSpec, {
-        totalRuns: totalRuns,
-        chunkSize: chunkSize,
-        stepsPerYear: stepsPerYear,
-        substepsPerPeriod: substepsPerPeriod,
-        histBins: histBins,
-        masterSeed: masterSeed
+        totalRuns: totalRuns, chunkSize: chunkSize, stepsPerYear: stepsPerYear,
+        substepsPerPeriod: substepsPerPeriod, histBins: histBins, masterSeed: masterSeed
       }, onProgress, onDone);
     }
 
     var hw = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 2;
     var workerCount = Math.max(1, Math.min(opts.maxWorkers || 4, hw, Math.floor(totalRuns / (opts.minRunsPerWorker || 100000)) || 1));
     var targetGlobalIndex = Math.floor(PFS.rng.mulberry32(masterSeed ^ 0x27d4eb2f)() * totalRuns);
-
     var workers = [];
     var scoreChunks = new Array(workerCount);
     var completedRuns = 0;
@@ -90,12 +78,8 @@
       workerBlocked = true;
       terminateAll();
       PFS.engine.runChunked(latent, horizonSpec, {
-        totalRuns: totalRuns,
-        chunkSize: chunkSize,
-        stepsPerYear: stepsPerYear,
-        substepsPerPeriod: substepsPerPeriod,
-        histBins: histBins,
-        masterSeed: masterSeed
+        totalRuns: totalRuns, chunkSize: chunkSize, stepsPerYear: stepsPerYear,
+        substepsPerPeriod: substepsPerPeriod, histBins: histBins, masterSeed: masterSeed
       }, onProgress, onDone);
     }
 
@@ -103,17 +87,14 @@
       var url = getBlobUrl();
       var rem = totalRuns;
       var offset = 0;
-
       for (var w = 0; w < workerCount; w++) {
         var count = Math.floor(rem / (workerCount - w));
         rem -= count;
         var worker = new Worker(url);
         workers.push(worker);
-
         worker.onmessage = function (e) {
-          if (aborted) return;
+          if (aborted || !e.data) return;
           var msg = e.data;
-          if (!msg) return;
           if (msg.type === 'progress') {
             completedRuns += msg.delta;
             if (typeof onProgress === 'function') onProgress(completedRuns, totalRuns);
@@ -130,57 +111,32 @@
               var hist = PFS.engine.computeHistogram(scoreChunks, histBins);
               var worldline = PFS.engine.reintegrateWorldline(latent, horizonSpec, chosenSeed, substepsPerPeriod);
               onDone({
-                masterSeed: masterSeed,
-                targetGlobalIndex: targetGlobalIndex,
-                worldlineSeed: chosenSeed,
-                chosenScore: chosenScore,
-                rank: rank,
-                histogram: hist,
-                worldline: worldline,
+                masterSeed: masterSeed, targetGlobalIndex: targetGlobalIndex, worldlineSeed: chosenSeed,
+                chosenScore: chosenScore, rank: rank, histogram: hist, worldline: worldline,
                 mode: 'worker(' + workerCount + ')'
               });
             }
           }
         };
-
-        worker.onerror = function () {
-          fallbackToMain();
-        };
-
+        worker.onerror = fallbackToMain;
         worker.postMessage({
-          type: 'run',
-          workerId: w,
-          offset: offset,
-          count: count,
-          workerSeed: masterSeed,
-          targetGlobalIndex: targetGlobalIndex,
-          latent: latent,
-          totalYears: horizonSpec.totalYears,
-          stepsPerYear: stepsPerYear,
-          chunkSize: chunkSize
+          type: 'run', workerId: w, offset: offset, count: count,
+          workerSeed: masterSeed, targetGlobalIndex: targetGlobalIndex,
+          latent: latent, totalYears: horizonSpec.totalYears,
+          stepsPerYear: stepsPerYear, chunkSize: chunkSize
         });
         offset += count;
       }
-
-      return function cancel() {
-        aborted = true;
-        terminateAll();
-      };
+      return function cancel() { aborted = true; terminateAll(); };
     } catch (_) {
       workerBlocked = true;
       terminateAll();
       return PFS.engine.runChunked(latent, horizonSpec, {
-        totalRuns: totalRuns,
-        chunkSize: chunkSize,
-        stepsPerYear: stepsPerYear,
-        substepsPerPeriod: substepsPerPeriod,
-        histBins: histBins,
-        masterSeed: masterSeed
+        totalRuns: totalRuns, chunkSize: chunkSize, stepsPerYear: stepsPerYear,
+        substepsPerPeriod: substepsPerPeriod, histBins: histBins, masterSeed: masterSeed
       }, onProgress, onDone);
     }
   }
 
-  PFS.worker = Object.freeze({
-    runSimulation: runSimulation
-  });
+  PFS.worker = Object.freeze({ runSimulation: runSimulation });
 })(typeof window !== 'undefined' ? window : globalThis);

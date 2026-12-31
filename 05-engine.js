@@ -6,7 +6,6 @@
     throw new Error('[PFS.engine] 01-config.js, 02-rng.js가 먼저 로드되어야 합니다.');
   }
 
-  // Self-contained factory: safe to serialize into a Blob Web Worker.
   function createEngineModule(rngApi) {
     function clamp(v, lo, hi) {
       return v < lo ? lo : (v > hi ? hi : v);
@@ -36,20 +35,14 @@
       var idx = 0;
       while (cursor.getTime() < endLimit.getTime() && idx < 120) {
         var next = new Date(cursor.getTime());
-        if (resolution === 'week') {
-          next.setDate(next.getDate() + 7);
-        } else if (resolution === 'month') {
-          next.setMonth(next.getMonth() + 1);
-        } else {
-          next.setFullYear(next.getFullYear() + 1);
-        }
-        if (next.getTime() > endLimit.getTime()) {
-          next = new Date(endLimit.getTime());
-        }
+        if (resolution === 'week') next.setDate(next.getDate() + 7);
+        else if (resolution === 'month') next.setMonth(next.getMonth() + 1);
+        else next.setFullYear(next.getFullYear() + 1);
+
+        if (next.getTime() > endLimit.getTime()) next = new Date(endLimit.getTime());
         var periodEnd = new Date(next.getTime());
-        if (periodEnd.getTime() > cursor.getTime()) {
-          periodEnd.setDate(periodEnd.getDate() - 1);
-        }
+        if (periodEnd.getTime() > cursor.getTime()) periodEnd.setDate(periodEnd.getDate() - 1);
+
         periods.push({
           index: idx,
           resolution: resolution,
@@ -72,7 +65,6 @@
       };
     }
 
-    // Core 4D coupled latent state step (pure numeric, zero event strings)
     function stepState4D(state, latent, dtYears, rng, normal) {
       var inertia = latent.inertia;
       var vol = 0.08 + latent.volatility * 0.24;
@@ -83,21 +75,19 @@
       var entropy = latent.entropyHint;
       var sqrtDt = Math.sqrt(dtYears);
 
-      var x = state[0]; // work/activity
-      var y = state[1]; // finance/resource
-      var z = state[2]; // relation/environment
-      var w = state[3]; // health/routine
+      var x = state[0];
+      var y = state[1];
+      var z = state[2];
+      var w = state[3];
 
-      // Mean reversion scaled by inertia + nonlinear cross-axis coupling
       var revert = (0.18 + inertia * 0.42) * dtYears;
       var dx = (driftBase + 0.14 * w + 0.08 * z) * dtYears - revert * x + vol * sqrtDt * normal();
       var dy = (0.10 * x - 0.04 * (1.0 - latent.slack)) * dtYears - revert * 0.7 * y + vol * slackFactor * sqrtDt * normal();
       var dz = (coupling * (x * 0.5 + w * 0.35)) * dtYears - revert * 0.9 * z + (vol * 0.85) * sqrtDt * normal();
       var dw = (-0.06 * Math.abs(x) * sens + 0.08 * latent.slack) * dtYears - revert * 0.85 * w + (vol * 0.72) * sqrtDt * normal();
 
-      // Heavy-tailed rare shock per substep
-      var shockProb = (0.015 + entropy * 0.045) * dtYears;
-      var shockVal = rngApi.sampleShock(rng, shockProb, 0.26 + vol * 0.55, 2.2);
+      var shockProb = (0.03 + entropy * 0.08) * dtYears;
+      var shockVal = rngApi.sampleShock(rng, shockProb, 0.28 + vol * 0.55, 2.2);
       var shockAxis = -1;
       if (shockVal !== 0) {
         shockAxis = Math.floor(rng() * 4);
@@ -147,11 +137,7 @@
         }
       }
 
-      return {
-        scores: scores,
-        chosenSeed: chosenSeed,
-        chosenScore: chosenScore
-      };
+      return { scores: scores, chosenSeed: chosenSeed, chosenScore: chosenScore };
     }
 
     function computeExactRank(scoreChunks, chosenScore) {
@@ -166,11 +152,7 @@
       }
       var rank = higher + 1;
       var topPct = total > 0 ? (rank * 100) / total : 50;
-      return {
-        rank: rank,
-        totalRuns: total,
-        topPercentile: Number(topPct.toFixed(2))
-      };
+      return { rank: rank, totalRuns: total, topPercentile: Number(topPct.toFixed(2)) };
     }
 
     function computeHistogram(scoreChunks, binCount) {
@@ -203,7 +185,6 @@
       return { min: minVal, max: maxVal, bins: bins };
     }
 
-    // Replays the EXACT chosen worldlineSeed at period resolution (week/month/year)
     function reintegrateWorldline(latent, horizonSpec, worldlineSeed, substepsPerPeriod) {
       var sub = substepsPerPeriod > 0 ? substepsPerPeriod : 4;
       var rng = rngApi.mulberry32(worldlineSeed >>> 0);
@@ -233,7 +214,6 @@
           Number((state[3] - before[3]).toFixed(4))
         ];
 
-        // Pick dominant axis by shock or largest absolute delta
         var dominantIdx = 0;
         var bestAbs = Math.abs(deltas[0]);
         for (var a = 1; a < 4; a++) {
@@ -242,12 +222,16 @@
             dominantIdx = a;
           }
         }
-        if (strongestShockAxis >= 0 && Math.abs(strongestShockMag) > 0.35) {
+        if (strongestShockAxis >= 0 && Math.abs(strongestShockMag) > 0.30) {
           dominantIdx = strongestShockAxis;
         }
 
         var domDelta = deltas[dominantIdx];
-        var tone = domDelta >= 0.14 ? 'pos' : (domDelta <= -0.14 ? 'neg' : 'neu');
+        var tone = domDelta >= 0.12 ? 'pos' : (domDelta <= -0.12 ? 'neg' : 'neu');
+        var intensity = clamp(Math.max(bestAbs, Math.abs(strongestShockMag)), 0, 3.0);
+        var severity = (Math.abs(strongestShockMag) >= 0.55 || intensity >= 0.65)
+          ? 3
+          : (intensity >= 0.28 ? 2 : 1);
 
         timeline.push({
           index: period.index,
@@ -268,7 +252,8 @@
           shockAxisIndex: strongestShockAxis,
           shockMagnitude: Number(strongestShockMag.toFixed(4)),
           tone: tone,
-          intensity: Number(clamp(Math.max(bestAbs, Math.abs(strongestShockMag)), 0, 3.0).toFixed(3))
+          intensity: Number(intensity.toFixed(3)),
+          severity: severity
         });
       }
 
@@ -308,9 +293,7 @@
           }
         }
         done += batch;
-        if (typeof onProgress === 'function') {
-          onProgress(done, totalRuns);
-        }
+        if (typeof onProgress === 'function') onProgress(done, totalRuns);
         if (done < totalRuns) {
           setTimeout(tick, 0);
         } else {

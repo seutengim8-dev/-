@@ -2,9 +2,8 @@
   'use strict';
 
   var PFS = root.PFS = root.PFS || {};
-
-  var STORAGE_KEY = 'pfs_history_v1';
-  var SCHEMA_VERSION = 1;
+  var STORAGE_KEY = 'pfs_history_v2';
+  var SCHEMA_VERSION = 2;
   var MAX_ITEMS = 10;
 
   function canUseStorage() {
@@ -14,9 +13,7 @@
       localStorage.setItem(k, '1');
       localStorage.removeItem(k);
       return true;
-    } catch (_) {
-      return false;
-    }
+    } catch (_) { return false; }
   }
 
   function loadHistory() {
@@ -25,20 +22,16 @@
       var raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return [];
       var parsed = JSON.parse(raw);
-      if (!parsed || parsed.schemaVersion !== SCHEMA_VERSION || !Array.isArray(parsed.items)) {
-        return [];
-      }
+      if (!parsed || parsed.schemaVersion !== SCHEMA_VERSION || !Array.isArray(parsed.items)) return [];
       return parsed.items;
-    } catch (_) {
-      return [];
-    }
+    } catch (_) { return []; }
   }
 
   function saveRun(entry) {
     if (!canUseStorage() || !entry) return false;
     try {
       var items = loadHistory();
-      var record = {
+      items.unshift({
         id: 'run_' + Date.now(),
         savedAt: new Date().toISOString(),
         worldlineSeed: entry.worldlineSeed >>> 0,
@@ -47,27 +40,11 @@
         horizonDays: entry.horizonDays || 0,
         rank: entry.rank || null,
         summaryText: String(entry.summaryText || '').slice(0, 240)
-      };
-      items.unshift(record);
+      });
       if (items.length > MAX_ITEMS) items.length = MAX_ITEMS;
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        schemaVersion: SCHEMA_VERSION,
-        items: items
-      }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: SCHEMA_VERSION, items: items }));
       return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  function clearHistory() {
-    if (!canUseStorage()) return false;
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-      return true;
-    } catch (_) {
-      return false;
-    }
+    } catch (_) { return false; }
   }
 
   function triggerDownload(blob, filename) {
@@ -82,13 +59,11 @@
   }
 
   function downloadText(text, filename) {
-    var blob = new Blob([String(text || '')], { type: 'text/plain;charset=utf-8' });
-    triggerDownload(blob, filename || 'future_log.txt');
+    triggerDownload(new Blob([String(text || '')], { type: 'text/plain;charset=utf-8' }), filename || 'future_log.txt');
   }
 
   function downloadJSON(obj, filename) {
-    var blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json;charset=utf-8' });
-    triggerDownload(blob, filename || 'future_log.json');
+    triggerDownload(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json;charset=utf-8' }), filename || 'future_log.json');
   }
 
   function escapeCsvCell(val) {
@@ -97,17 +72,15 @@
   }
 
   function downloadEventsCSV(events, filename) {
-    var header = ['날짜', '영역', '방향', '사건 기록'];
+    var header = ['날짜', '나이', '영역', '방향', '중요도', '사건 기록'];
     var rows = [header.map(escapeCsvCell).join(',')];
     var list = Array.isArray(events) ? events : [];
     for (var i = 0; i < list.length; i++) {
       var ev = list[i];
-      rows.push([ev.date, ev.axisLabel, ev.tone, ev.text].map(escapeCsvCell).join(','));
+      rows.push([ev.date, ev.ageAtEvent + '세', ev.axisLabel, ev.tone, ev.severity, ev.text].map(escapeCsvCell).join(','));
     }
-    // UTF-8 BOM for clean Korean display in Excel
     var csv = '\uFEFF' + rows.join('\r\n');
-    var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    triggerDownload(blob, filename || 'future_events.csv');
+    triggerDownload(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), filename || 'future_events.csv');
   }
 
   function copyText(text) {
@@ -129,15 +102,12 @@
       var ok = document.execCommand('copy');
       ta.remove();
       return Boolean(ok);
-    } catch (_) {
-      return false;
-    }
+    } catch (_) { return false; }
   }
 
   PFS.storage = Object.freeze({
     loadHistory: loadHistory,
     saveRun: saveRun,
-    clearHistory: clearHistory,
     downloadText: downloadText,
     downloadJSON: downloadJSON,
     downloadEventsCSV: downloadEventsCSV,

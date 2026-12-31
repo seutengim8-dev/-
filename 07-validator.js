@@ -20,10 +20,8 @@
       for (var i = 0; i < reqAxes.length; i++) {
         var k = reqAxes[i];
         var v = profile.latent[k];
-        if (typeof v !== 'number' || !Number.isFinite(v)) {
-          errors.push('latent.' + k + ' 값이 유효한 숫자가 아닙니다.');
-        } else if (v < 0 || v > 1) {
-          errors.push('latent.' + k + ' 값이 [0, 1] 범위를 벗어났습니다: ' + v);
+        if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1) {
+          errors.push('latent.' + k + ' 범위 오류: ' + v);
         }
       }
     }
@@ -37,59 +35,62 @@
       return { ok: false, errors: ['events 배열이 없습니다.'], warnings: warnings };
     }
 
-    var seenText = {};
+    var seenIds = {};
+    var seenTexts = {};
+    var seenMonthDays = {};
     var prevTs = -Infinity;
     var datePattern = /^\d{4}년 \d{1,2}월 \d{1,2}일$/;
-    var brokenParticlePattern = /(?:을를|를을|이가|가이|은는|는은|으로로|」을|」를)/;
 
     for (var i = 0; i < eventResult.events.length; i++) {
       var ev = eventResult.events[i];
-      if (!datePattern.test(ev.date || '')) {
-        errors.push('잘못된 날짜 형식: ' + ev.date);
-      }
+      var txt = String(ev.text || '');
+
+      if (!datePattern.test(ev.date || '')) errors.push('날짜 형식 오류: ' + ev.date);
       if (typeof ev.timestamp === 'number' && ev.timestamp < prevTs) {
-        errors.push('사건 날짜가 오름차순으로 정렬되지 않았습니다: ' + ev.line);
+        errors.push('날짜 오름차순 위반: ' + ev.line);
       }
       prevTs = ev.timestamp;
 
-      if (seenText[ev.text]) {
-        warnings.push('중복 사건 문장 감지: ' + ev.text);
-      }
-      seenText[ev.text] = true;
+      if (seenIds[ev.id]) errors.push('중복 사건 ID: ' + ev.id);
+      seenIds[ev.id] = true;
 
-      if (brokenParticlePattern.test(ev.text || '')) {
-        warnings.push('조사 오류 의심 구간: ' + ev.text);
+      if (seenTexts[txt]) errors.push('중복 사건 문장: ' + txt);
+      seenTexts[txt] = true;
+
+      if (ev.monthDayKey) {
+        if (seenMonthDays[ev.monthDayKey]) warnings.push('동일 월·일 중복: ' + ev.date);
+        seenMonthDays[ev.monthDayKey] = true;
       }
 
-      for (var b = 0; b < cfg.BANNED_POETIC_WORDS.length; b++) {
-        var bw = cfg.BANNED_POETIC_WORDS[b];
-        if ((ev.text || '').indexOf(bw) !== -1) {
-          errors.push('금칙 소설형 표현(' + bw + ') 포함: ' + ev.text);
+      if (/(?:을를|를을|이가|가이|은는|는은|으로로)/.test(txt)) {
+        errors.push('조사 오류 의심: ' + txt);
+      }
+
+      for (var p = 0; p < cfg.BANNED_POETIC_WORDS.length; p++) {
+        if (txt.indexOf(cfg.BANNED_POETIC_WORDS[p]) !== -1) errors.push('소설형 금칙어(' + cfg.BANNED_POETIC_WORDS[p] + '): ' + txt);
+      }
+      for (var t = 0; t < cfg.BANNED_TRIVIAL_PHRASES.length; t++) {
+        if (txt.indexOf(cfg.BANNED_TRIVIAL_PHRASES[t]) !== -1) errors.push('사소한 잡무 금칙어(' + cfg.BANNED_TRIVIAL_PHRASES[t] + '): ' + txt);
+      }
+      for (var v = 0; v < cfg.BANNED_VAGUE_SUBSTRINGS.length; v++) {
+        if (txt.indexOf(cfg.BANNED_VAGUE_SUBSTRINGS[v]) !== -1) errors.push('모호 표현 금칙어(' + cfg.BANNED_VAGUE_SUBSTRINGS[v] + '): ' + txt);
+      }
+      if (ev.stageAtEvent === 'teen' || (ev.ageAtEvent !== undefined && ev.ageAtEvent <= 18)) {
+        for (var a = 0; a < cfg.ADULT_ONLY_KEYWORDS.length; a++) {
+          if (txt.indexOf(cfg.ADULT_ONLY_KEYWORDS[a]) !== -1) errors.push('미성년자 부적합 사건(' + cfg.ADULT_ONLY_KEYWORDS[a] + '): ' + txt);
         }
       }
     }
 
-    return {
-      ok: errors.length === 0,
-      errors: errors,
-      warnings: warnings
-    };
+    return { ok: errors.length === 0, errors: errors, warnings: warnings };
   }
 
   function validateSimulationResult(result) {
     var errors = [];
-    if (!result || !result.rank || !result.worldline) {
-      return { ok: false, errors: ['시뮬레이션 결과 구조가 불완전합니다.'] };
-    }
-    if (!Number.isFinite(result.chosenScore)) {
-      errors.push('chosenScore가 유한 숫자가 아닙니다.');
-    }
-    if (result.rank.rank < 1 || result.rank.rank > result.rank.totalRuns) {
-      errors.push('rank 범위 오류: ' + result.rank.rank + ' / ' + result.rank.totalRuns);
-    }
-    if (!Array.isArray(result.worldline.timeline) || result.worldline.timeline.length === 0) {
-      errors.push('worldline.timeline이 비어 있습니다.');
-    }
+    if (!result || !result.rank || !result.worldline) return { ok: false, errors: ['시뮬레이션 결과 구조 불완전'] };
+    if (!Number.isFinite(result.chosenScore)) errors.push('chosenScore 오류');
+    if (result.rank.rank < 1 || result.rank.rank > result.rank.totalRuns) errors.push('rank 범위 오류: ' + result.rank.rank);
+    if (!Array.isArray(result.worldline.timeline) || !result.worldline.timeline.length) errors.push('worldline.timeline 비어 있음');
     return { ok: errors.length === 0, errors: errors };
   }
 
