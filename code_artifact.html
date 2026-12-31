@@ -1,0 +1,2276 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>미래 사건 기록 시뮬레이터</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --surface: #121620;
+      --surface-soft: #171c28;
+      --border: #1f2634;
+      --border-strong: #2d374c;
+      --ink: #e8edf5;
+      --muted: #96a3b8;
+      --dim: #64748b;
+      --accent: #60a5fa;
+      --accent-soft: rgba(96, 165, 250, 0.12);
+      --accent-border: rgba(96, 165, 250, 0.36);
+
+      --tag-work-bg: rgba(56, 189, 248, 0.12);
+      --tag-work-fg: #7dd3fc;
+      --tag-work-bd: rgba(56, 189, 248, 0.28);
+
+      --tag-fin-bg: rgba(52, 211, 153, 0.12);
+      --tag-fin-fg: #6ee7b7;
+      --tag-fin-bd: rgba(52, 211, 153, 0.28);
+
+      --tag-rel-bg: rgba(167, 139, 250, 0.13);
+      --tag-rel-fg: #c4b5fd;
+      --tag-rel-bd: rgba(167, 139, 250, 0.28);
+
+      --tag-health-bg: rgba(45, 212, 191, 0.12);
+      --tag-health-fg: #5eead4;
+      --tag-health-bd: rgba(45, 212, 191, 0.28);
+
+      --tag-shock-bg: rgba(251, 113, 133, 0.12);
+      --tag-shock-fg: #fda4af;
+      --tag-shock-bd: rgba(251, 113, 133, 0.28);
+
+      --tag-mix-bg: rgba(148, 163, 184, 0.12);
+      --tag-mix-fg: #cbd5e1;
+      --tag-mix-bd: rgba(148, 163, 184, 0.26);
+
+      --sans: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', '맑은 고딕', 'Noto Sans KR', system-ui, -apple-system, sans-serif;
+      --mono: 'JetBrains Mono', 'SFMono-Regular', 'Consolas', 'Malgun Gothic', monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      line-height: 1.55;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+    }
+
+    #fatal-banner {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: rgba(11, 13, 18, 0.96);
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    #fatal-banner.show { display: flex; }
+    .fatal-box {
+      max-width: 440px;
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid rgba(251, 113, 133, 0.35);
+      border-radius: 12px;
+      padding: 22px;
+    }
+    .fatal-box h2 {
+      margin: 0 0 8px;
+      font-size: 16px;
+      color: #fda4af;
+    }
+    .fatal-box p {
+      margin: 0 0 16px;
+      font-size: 13px;
+      color: var(--muted);
+      word-break: break-word;
+    }
+
+    main.shell {
+      flex: 1;
+      width: 100%;
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 36px 20px 60px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    /* 1단계 즉시 노출 */
+    #step-input {
+      display: block;
+      opacity: 1;
+      width: 100%;
+      max-width: 680px;
+      margin: 0 auto;
+    }
+    #step-sim, #step-wait, #step-result {
+      display: none;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    /* ===== Step 1: Input ===== */
+    .intro-header {
+      margin-bottom: 20px;
+    }
+    .app-title {
+      margin: 0 0 6px;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+    .app-subtitle {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--muted);
+      word-break: keep-all;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px;
+    }
+
+    .field {
+      margin-bottom: 20px;
+    }
+    .field:last-of-type {
+      margin-bottom: 22px;
+    }
+
+    .label-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+    .field-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .field-hint {
+      font-size: 12px;
+      color: var(--dim);
+      font-variant-numeric: tabular-nums;
+    }
+    .field-meta {
+      font-size: 12px;
+      color: var(--accent);
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    textarea, input[type="number"], input[type="date"], select {
+      width: 100%;
+      background: var(--bg);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      font-family: inherit;
+      font-size: 14px;
+      padding: 10px 12px;
+      outline: none;
+      transition: border-color 0.14s ease;
+    }
+    textarea:focus, input[type="number"]:focus, input[type="date"]:focus, select:focus {
+      border-color: var(--accent-border);
+    }
+    textarea::placeholder { color: var(--dim); }
+    input[type="date"] { color-scheme: dark; }
+
+    #bio-input {
+      min-height: 144px;
+      resize: vertical;
+      line-height: 1.65;
+    }
+
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 9px;
+    }
+    .chip-btn {
+      background: var(--bg);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 12.5px;
+      padding: 5px 12px;
+      min-height: 32px;
+      cursor: pointer;
+      transition: border-color 0.12s ease, color 0.12s ease, background-color 0.12s ease;
+    }
+    .chip-btn:hover {
+      color: var(--ink);
+      border-color: var(--border-strong);
+      background: var(--surface-soft);
+    }
+    .chip-btn.active {
+      color: var(--accent);
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      font-weight: 600;
+    }
+
+    .horizon-controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .duration-pair {
+      display: grid;
+      grid-template-columns: 1fr 0.9fr;
+      gap: 7px;
+    }
+
+    .inline-error {
+      display: none;
+      margin: -6px 0 14px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: rgba(251, 113, 133, 0.1);
+      border: 1px solid rgba(251, 113, 133, 0.3);
+      color: #fda4af;
+      font-size: 12.5px;
+    }
+    .inline-error.show { display: block; }
+
+    .primary-btn {
+      width: 100%;
+      min-height: 46px;
+      border: 1px solid var(--accent-border);
+      border-radius: 10px;
+      background: #2563eb;
+      color: #f8fafc;
+      font-family: inherit;
+      font-size: 14.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background-color 0.14s ease, transform 0.06s ease;
+    }
+    .primary-btn:hover { background: #1d4ed8; }
+    .primary-btn:active { transform: translateY(1px); }
+
+    .footer-note {
+      margin: 14px 0 0;
+      text-align: center;
+      font-size: 11.5px;
+      color: var(--dim);
+    }
+
+    /* ===== Step 3: Simulation Progress ===== */
+    #step-sim {
+      max-width: 500px;
+      text-align: center;
+      padding: 56px 0;
+    }
+    .sim-caption {
+      margin: 0 0 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .sim-number {
+      margin: 0 0 18px;
+      font-family: var(--mono);
+      font-size: 28px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+    }
+    .sim-number small {
+      font-size: 13px;
+      color: var(--dim);
+      font-weight: 400;
+    }
+    .progress-track {
+      width: 100%;
+      max-width: 360px;
+      height: 4px;
+      margin: 0 auto;
+      background: var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      width: 0%;
+      height: 100%;
+      background: var(--accent);
+      transition: width 0.06s linear;
+    }
+
+    /* ===== Step 4: Wait Screen ===== */
+    #step-wait {
+      max-width: 500px;
+      text-align: center;
+      padding: 60px 0;
+    }
+    .wait-status {
+      margin: 0 0 8px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .wait-meta {
+      margin: 0 0 22px;
+      font-family: var(--mono);
+      font-size: 13px;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+    .wait-timer {
+      margin: 0 0 26px;
+      font-family: var(--mono);
+      font-size: 38px;
+      font-weight: 600;
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.1;
+    }
+    .quiet-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 12.5px;
+      padding: 7px 14px;
+      cursor: pointer;
+      transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+    }
+    .quiet-btn:hover {
+      color: var(--ink);
+      border-color: var(--border-strong);
+      background: var(--surface-soft);
+    }
+
+    /* ===== Step 5: Archival Event Log ===== */
+    #step-result {
+      max-width: 780px;
+      padding: 6px 0 36px;
+    }
+    .result-stage {
+      opacity: 0;
+      transform: translateY(6px);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    .result-stage.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .res-header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 14px;
+    }
+    .res-meta-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .res-title {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--ink);
+      letter-spacing: -0.015em;
+    }
+    .res-worldline {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      border-radius: 6px;
+      padding: 3px 9px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .res-stats-line {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      font-size: 12.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .res-stats-line span strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .toolbar-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .seg-group {
+      display: inline-flex;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .seg-btn:hover { color: var(--ink); }
+    .seg-btn.active {
+      background: var(--surface-soft);
+      color: var(--ink);
+      box-shadow: inset 0 0 0 1px var(--border-strong);
+    }
+
+    .filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .filter-btn {
+      background: var(--bg);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 4px 10px;
+      cursor: pointer;
+    }
+    .filter-btn:hover {
+      color: var(--ink);
+      border-color: var(--border-strong);
+    }
+    .filter-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent-border);
+    }
+
+    /* Timeline View */
+    .timeline {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .period-block {
+      border-left: 1px solid var(--border-strong);
+      padding-left: 18px;
+      position: relative;
+    }
+    .period-block::before {
+      content: "";
+      position: absolute;
+      left: -4px;
+      top: 7px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--border-strong);
+    }
+    .period-block.is-major::before {
+      background: var(--accent);
+    }
+    .period-head {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .period-label {
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+    .period-block.is-major .period-label {
+      color: var(--accent);
+    }
+    .period-age {
+      font-size: 12px;
+      color: var(--dim);
+      font-variant-numeric: tabular-nums;
+    }
+    .period-summary {
+      margin: 0 0 10px;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.55;
+      word-break: keep-all;
+    }
+
+    .event-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .event-row {
+      display: grid;
+      grid-template-columns: 126px 76px 1fr;
+      align-items: baseline;
+      gap: 10px;
+      padding: 9px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 13.5px;
+      line-height: 1.55;
+    }
+    .ev-date {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .ev-tag {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid transparent;
+      white-space: nowrap;
+      line-height: 1.3;
+    }
+    .ev-tag.work { background: var(--tag-work-bg); color: var(--tag-work-fg); border-color: var(--tag-work-bd); }
+    .ev-tag.finance { background: var(--tag-fin-bg); color: var(--tag-fin-fg); border-color: var(--tag-fin-bd); }
+    .ev-tag.relation { background: var(--tag-rel-bg); color: var(--tag-rel-fg); border-color: var(--tag-rel-bd); }
+    .ev-tag.health { background: var(--tag-health-bg); color: var(--tag-health-fg); border-color: var(--tag-health-bd); }
+    .ev-tag.shock { background: var(--tag-shock-bg); color: var(--tag-shock-fg); border-color: var(--tag-shock-bd); }
+    .ev-tag.mix { background: var(--tag-mix-bg); color: var(--tag-mix-fg); border-color: var(--tag-mix-bd); }
+
+    .ev-text {
+      color: var(--ink);
+      word-break: keep-all;
+    }
+
+    .flat-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .empty-filter {
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--dim);
+      font-size: 13px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    .result-actions {
+      margin-top: 26px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .copy-feedback {
+      margin-top: 8px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--accent);
+      min-height: 18px;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+    .copy-feedback.show { opacity: 1; }
+
+    @media (max-width: 640px) {
+      main.shell { padding: 22px 14px 44px; }
+      .card { padding: 18px 16px; }
+      .horizon-controls { grid-template-columns: 1fr; }
+      .event-row {
+        grid-template-columns: auto auto;
+        grid-template-rows: auto auto;
+        gap: 5px 8px;
+        justify-content: start;
+      }
+      .ev-text {
+        grid-column: 1 / -1;
+      }
+      .period-block { padding-left: 14px; }
+    }
+
+    @media print {
+      body { background: #fff; color: #111; }
+      .toolbar, .result-actions, .copy-feedback, .footer-note { display: none !important; }
+      .res-header, .event-row { background: #fff; border-color: #d1d5db; color: #111; }
+      .ev-text, .period-label, .res-title { color: #111; }
+      .ev-date, .period-summary, .res-stats-line { color: #4b5563; }
+    }
+  </style>
+</head>
+<body>
+  <div id="fatal-banner" role="alert">
+    <div class="fatal-box">
+      <h2>실행 중 오류가 발생했습니다</h2>
+      <p id="fatal-msg">예기치 못한 오류가 발생했습니다.</p>
+      <button type="button" class="primary-btn" style="min-height:40px;font-size:13px;" onclick="location.reload()">다시 열기</button>
+    </div>
+  </div>
+
+  <main class="shell">
+    <!-- 1단계: 자기소개 및 시점 설정 -->
+    <section id="step-input" aria-label="자기소개 및 목표 시점 설정">
+      <header class="intro-header">
+        <h1 class="app-title">미래 사건 기록 시뮬레이터</h1>
+        <p class="app-subtitle">자기소개를 입력하고 100만 회 시뮬레이션을 돌리면, 목표 시점까지 발생한 구체적인 사건들을 날짜순 기록으로 출력합니다.</p>
+      </header>
+
+      <div class="card">
+        <div class="field">
+          <div class="label-row">
+            <label class="field-label" for="bio-input">자기소개</label>
+            <span id="bio-count" class="field-hint">0자</span>
+          </div>
+          <textarea
+            id="bio-input"
+            placeholder="예: 27세 백엔드 개발자입니다. 회사에서 서버 운영을 맡고 있고 퇴근 후에는 헬스와 영어 공부를 병행합니다. 내년 중 이직을 고민 중이며 지출 관리가 잘 안 되는 편입니다."
+          ></textarea>
+        </div>
+
+        <div class="field">
+          <div class="label-row">
+            <span class="field-label">목표 시점</span>
+            <span id="target-date-label" class="field-meta">계산 중</span>
+          </div>
+          <div class="chip-row" id="horizon-chips">
+            <button type="button" class="chip-btn" data-val="3" data-unit="month">3개월 후</button>
+            <button type="button" class="chip-btn" data-val="6" data-unit="month">6개월 후</button>
+            <button type="button" class="chip-btn" data-val="1" data-unit="year">1년 후</button>
+            <button type="button" class="chip-btn" data-val="3" data-unit="year">3년 후</button>
+            <button type="button" class="chip-btn active" data-val="5" data-unit="year">5년 후</button>
+            <button type="button" class="chip-btn" data-val="10" data-unit="year">10년 후</button>
+            <button type="button" class="chip-btn" data-val="20" data-unit="year">20년 후</button>
+          </div>
+          <div class="horizon-controls">
+            <div class="duration-pair">
+              <input id="duration-val" type="number" min="1" max="7300" value="5" aria-label="기간 숫자" />
+              <select id="duration-unit" aria-label="기간 단위">
+                <option value="day">일</option>
+                <option value="month">개월</option>
+                <option value="year" selected>년</option>
+              </select>
+            </div>
+            <input id="target-date-input" type="date" aria-label="목표 날짜 선택" />
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="label-row">
+            <span class="field-label">결과 공개 대기 시간</span>
+            <span class="field-hint">시뮬레이션 완료 후 기록 정리 대기</span>
+          </div>
+          <div class="chip-row" id="wait-chips">
+            <button type="button" class="chip-btn" data-sec="0">바로 보기 (0초)</button>
+            <button type="button" class="chip-btn active" data-sec="3">3초</button>
+            <button type="button" class="chip-btn" data-sec="5">5초</button>
+            <button type="button" class="chip-btn" data-sec="10">10초</button>
+          </div>
+        </div>
+
+        <div id="input-error" class="inline-error" role="alert"></div>
+
+        <button type="button" id="btn-start" class="primary-btn">100만 회 시뮬레이션 시작</button>
+      </div>
+
+      <p class="footer-note">오프라인 로컬 실행 · 외부 API 키 불필요 · 100만 회 몬테카를로 시뮬레이션 기반 사건 조합</p>
+    </section>
+
+    <!-- 3단계: 1,000,000회 수치 시뮬레이션 -->
+    <section id="step-sim" aria-live="polite">
+      <p class="sim-caption">4차원 결합 몬테카를로 시뮬레이션 실행 중</p>
+      <div class="sim-number"><span id="sim-count">0</span> <small>/ 1,000,000</small></div>
+      <div class="progress-track">
+        <div id="sim-progress" class="progress-fill"></div>
+      </div>
+    </section>
+
+    <!-- 4단계: 목표 시점 도달 대기 -->
+    <section id="step-wait" aria-live="polite">
+      <p class="wait-status">집계 완료 · 사건 기록 정리 중</p>
+      <p id="wait-meta" class="wait-meta"></p>
+      <div id="wait-timer" class="wait-timer">00:03</div>
+      <button type="button" id="btn-skip-wait" class="quiet-btn">바로 보기</button>
+    </section>
+
+    <!-- 5단계: 사건 기록 결과 -->
+    <section id="step-result" aria-label="미래 사건 기록 결과">
+      <div id="result-stage" class="result-stage">
+        <header class="res-header">
+          <div class="res-meta-top">
+            <h2 class="res-title" id="res-title">사건 기록</h2>
+            <span class="res-worldline" id="res-worldline">#000,000 / 1,000,000</span>
+          </div>
+          <div class="res-stats-line" id="res-stats-line"></div>
+        </header>
+
+        <div class="toolbar">
+          <div class="toolbar-row">
+            <div class="seg-group" role="tablist" aria-label="보기 방식">
+              <button type="button" class="seg-btn active" id="btn-view-grouped">연도·개월별 요약 + 사건</button>
+              <button type="button" class="seg-btn" id="btn-view-flat">날짜순 사건 기록만</button>
+            </div>
+            <div class="seg-group" id="group-unit-toggle" style="display:none;" aria-label="묶음 단위">
+              <button type="button" class="seg-btn active" id="btn-unit-year">연도별</button>
+              <button type="button" class="seg-btn" id="btn-unit-month">개월별</button>
+            </div>
+          </div>
+          <div class="filter-row" id="filter-row">
+            <button type="button" class="filter-btn active" data-cat="all">전체</button>
+            <button type="button" class="filter-btn" data-cat="work">일·활동</button>
+            <button type="button" class="filter-btn" data-cat="finance">재정</button>
+            <button type="button" class="filter-btn" data-cat="relation">관계</button>
+            <button type="button" class="filter-btn" data-cat="health">건강·생활</button>
+            <button type="button" class="filter-btn" data-cat="shock">외부 변수</button>
+          </div>
+        </div>
+
+        <div id="result-body"></div>
+
+        <div class="result-actions">
+          <button type="button" id="btn-rerun" class="quiet-btn">같은 소개로 다시 돌리기</button>
+          <button type="button" id="btn-copy" class="quiet-btn">전체 기록 복사</button>
+          <button type="button" id="btn-home" class="quiet-btn">처음으로</button>
+        </div>
+        <div id="copy-feedback" class="copy-feedback" aria-live="polite"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      function showFatal(err) {
+        try {
+          var b = document.getElementById("fatal-banner");
+          var m = document.getElementById("fatal-msg");
+          if (m) m.textContent = String((err && err.message) ? err.message : (err || "알 수 없는 오류"));
+          if (b) b.classList.add("show");
+        } catch (_) {}
+      }
+
+      window.onerror = function (msg, _src, line) {
+        showFatal(String(msg || "스크립트 오류") + (line ? " (" + line + "행)" : ""));
+        return false;
+      };
+
+      try {
+        var TOTAL_TRIALS = 1000000;
+        var CHUNK_SIZE = 40000;
+        var DRAFT_KEY = "future_event_log_bio_v1";
+
+        function $(id) { return document.getElementById(id); }
+
+        var dom = {
+          stepInput: $("step-input"),
+          stepSim: $("step-sim"),
+          stepWait: $("step-wait"),
+          stepResult: $("step-result"),
+          bioInput: $("bio-input"),
+          bioCount: $("bio-count"),
+          targetDateLabel: $("target-date-label"),
+          horizonChips: $("horizon-chips"),
+          durationVal: $("duration-val"),
+          durationUnit: $("duration-unit"),
+          targetDateInput: $("target-date-input"),
+          waitChips: $("wait-chips"),
+          inputError: $("input-error"),
+          btnStart: $("btn-start"),
+          simCount: $("sim-count"),
+          simProgress: $("sim-progress"),
+          waitMeta: $("wait-meta"),
+          waitTimer: $("wait-timer"),
+          btnSkipWait: $("btn-skip-wait"),
+          resultStage: $("result-stage"),
+          resTitle: $("res-title"),
+          resWorldline: $("res-worldline"),
+          resStatsLine: $("res-stats-line"),
+          btnViewGrouped: $("btn-view-grouped"),
+          btnViewFlat: $("btn-view-flat"),
+          groupUnitToggle: $("group-unit-toggle"),
+          btnUnitYear: $("btn-unit-year"),
+          btnUnitMonth: $("btn-unit-month"),
+          filterRow: $("filter-row"),
+          resultBody: $("result-body"),
+          btnRerun: $("btn-rerun"),
+          btnCopy: $("btn-copy"),
+          btnHome: $("btn-home"),
+          copyFeedback: $("copy-feedback")
+        };
+
+        var app = {
+          runId: 0,
+          simTimer: null,
+          waitInterval: null,
+          today: startOfDay(new Date()),
+          targetDate: startOfDay(new Date()),
+          totalDays: 1825,
+          totalMonths: 60,
+          waitSec: 3,
+          viewMode: "grouped",
+          unitMode: "year",
+          allowUnitToggle: false,
+          filterCat: "all",
+          lastAnalysis: null,
+          lastWorldMeta: null,
+          lastLogData: null,
+          lastPlainCopy: "",
+          lastWorldlineSeed: 0
+        };
+
+        // ===== 안전한 브라우저 API =====
+        function safeGetStorage(key) {
+          try { return window.localStorage ? (window.localStorage.getItem(key) || "") : ""; }
+          catch (_) { return ""; }
+        }
+        function safeSetStorage(key, val) {
+          try { if (window.localStorage) window.localStorage.setItem(key, val); }
+          catch (_) {}
+        }
+        function safeRaf(fn) {
+          try {
+            if (typeof window.requestAnimationFrame === "function") {
+              window.requestAnimationFrame(fn);
+              return;
+            }
+          } catch (_) {}
+          setTimeout(fn, 16);
+        }
+        function secureRandUint32() {
+          try {
+            if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+              var b = new Uint32Array(1);
+              window.crypto.getRandomValues(b);
+              return b[0] >>> 0;
+            }
+          } catch (_) {}
+          return Math.floor(Math.random() * 4294967296) >>> 0;
+        }
+        function secureRandInt(maxExclusive) {
+          if (maxExclusive <= 1) return 0;
+          var limit = Math.floor(0xffffffff / maxExclusive) * maxExclusive;
+          var r = secureRandUint32();
+          var g = 0;
+          while (r >= limit && g < 16) {
+            r = secureRandUint32();
+            g++;
+          }
+          return r % maxExclusive;
+        }
+
+        function makeRng(seed) {
+          var a = (seed >>> 0) || 0x9e3779b9;
+          return function () {
+            a = (a + 0x6d2b79f5) | 0;
+            var t = Math.imul(a ^ (a >>> 15), 1 | a);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+          };
+        }
+        function makeGaussian(rng) {
+          var hasSpare = false, spare = 0;
+          return function () {
+            if (hasSpare) { hasSpare = false; return spare; }
+            var u = 0, v = 0;
+            while (u <= 1e-9) u = rng();
+            while (v <= 1e-9) v = rng();
+            var mag = Math.sqrt(-2.0 * Math.log(u));
+            spare = mag * Math.sin(6.283185307179586 * v);
+            hasSpare = true;
+            return mag * Math.cos(6.283185307179586 * v);
+          };
+        }
+        function clamp(v, lo, hi) {
+          if (typeof v !== "number" || !isFinite(v)) return lo;
+          return v < lo ? lo : (v > hi ? hi : v);
+        }
+
+        // ===== 정확한 한국어 받침 조사 처리기 =====
+        function hasBatchim(word) {
+          var s = String(word || "").trim().replace(/[\s"'’”」』)\]}.,!?;:~…·]+$/g, "");
+          if (!s) return false;
+          var ch = s.charAt(s.length - 1);
+          var code = ch.charCodeAt(0);
+          if (code >= 0xAC00 && code <= 0xD7A3) return ((code - 0xAC00) % 28) !== 0;
+          if (code >= 48 && code <= 57) return "013678".indexOf(ch) !== -1;
+          if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) {
+            return "lmnrLMNR".indexOf(ch) !== -1;
+          }
+          return false;
+        }
+        function isRieul(word) {
+          var s = String(word || "").trim().replace(/[\s"'’”」』)\]}.,!?;:~…·]+$/g, "");
+          if (!s) return false;
+          var ch = s.charAt(s.length - 1);
+          var code = ch.charCodeAt(0);
+          if (code >= 0xAC00 && code <= 0xD7A3) return ((code - 0xAC00) % 28) === 8;
+          if (code >= 48 && code <= 57) return "178".indexOf(ch) !== -1;
+          return ch === "l" || ch === "L" || ch === "r" || ch === "R";
+        }
+        function josa(word, pair) {
+          var w = String(word || "");
+          var bat = hasBatchim(w);
+          if (pair === "이/가") return w + (bat ? "이" : "가");
+          if (pair === "을/를") return w + (bat ? "을" : "를");
+          if (pair === "은/는") return w + (bat ? "은" : "는");
+          if (pair === "과/와") return w + (bat ? "과" : "와");
+          if (pair === "으로/로") return w + (!bat || isRieul(w) ? "로" : "으로");
+          return w;
+        }
+
+        // ===== 날짜 유틸리티 =====
+        function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+        function daysInMonth(year, month0) { return new Date(year, month0 + 1, 0).getDate(); }
+        function formatDateKR(d) { return d.getFullYear() + "년 " + (d.getMonth() + 1) + "월 " + d.getDate() + "일"; }
+        function formatDateDot(d) {
+          return d.getFullYear() + "." + String(d.getMonth() + 1).padStart(2, "0") + "." + String(d.getDate()).padStart(2, "0");
+        }
+        function toDateISO(d) {
+          return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+        }
+        function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+        function formatMMSS(sec) {
+          var s = Math.max(0, Math.floor(sec));
+          return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+        }
+
+        function setHorizonFromDuration(val, unit, syncChip) {
+          var num = Math.max(1, Math.round(Number(val) || 1));
+          var today = startOfDay(new Date());
+          var target;
+          if (unit === "day") {
+            num = Math.min(7300, num);
+            target = addDays(today, num);
+          } else if (unit === "month") {
+            num = Math.min(360, num);
+            var y1 = today.getFullYear() + Math.floor((today.getMonth() + num) / 12);
+            var m1 = (today.getMonth() + num) % 12;
+            target = new Date(y1, m1, Math.min(today.getDate(), daysInMonth(y1, m1)));
+          } else {
+            num = Math.min(30, num);
+            var y2 = today.getFullYear() + num;
+            var m2 = today.getMonth();
+            target = new Date(y2, m2, Math.min(today.getDate(), daysInMonth(y2, m2)));
+          }
+          var days = Math.max(1, Math.round((target.getTime() - today.getTime()) / 86400000));
+          var months = (target.getFullYear() - today.getFullYear()) * 12 + (target.getMonth() - today.getMonth());
+          if (target.getDate() < today.getDate() && months > 0) months -= 1;
+
+          app.today = today;
+          app.targetDate = target;
+          app.totalDays = days;
+          app.totalMonths = Math.max(0, months);
+
+          if (dom.durationVal) dom.durationVal.value = String(num);
+          if (dom.durationUnit) dom.durationUnit.value = unit;
+          if (dom.targetDateInput) dom.targetDateInput.value = toDateISO(target);
+          if (dom.targetDateLabel) {
+            dom.targetDateLabel.textContent = formatDateKR(today) + " → " + formatDateKR(target);
+          }
+          if (dom.horizonChips) {
+            var btns = dom.horizonChips.querySelectorAll(".chip-btn");
+            for (var i = 0; i < btns.length; i++) {
+              var b = btns[i];
+              var match = syncChip && Number(b.getAttribute("data-val")) === num && b.getAttribute("data-unit") === unit;
+              b.classList.toggle("active", match);
+            }
+          }
+        }
+
+        function setHorizonFromDate(dateStr) {
+          if (!dateStr) return;
+          var p = dateStr.split("-");
+          if (p.length !== 3) return;
+          var today = startOfDay(new Date());
+          var target = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+          var minD = addDays(today, 1);
+          var maxD = new Date(today.getFullYear() + 30, today.getMonth(), daysInMonth(today.getFullYear() + 30, today.getMonth()));
+          if (target < minD) target = minD;
+          if (target > maxD) target = maxD;
+
+          var days = Math.max(1, Math.round((target.getTime() - today.getTime()) / 86400000));
+          var months = (target.getFullYear() - today.getFullYear()) * 12 + (target.getMonth() - today.getMonth());
+          if (target.getDate() < today.getDate() && months > 0) months -= 1;
+
+          app.today = today;
+          app.targetDate = target;
+          app.totalDays = days;
+          app.totalMonths = Math.max(0, months);
+
+          if (dom.targetDateInput) dom.targetDateInput.value = toDateISO(target);
+          if (dom.targetDateLabel) {
+            dom.targetDateLabel.textContent = formatDateKR(today) + " → " + formatDateKR(target);
+          }
+          if (dom.horizonChips) {
+            var btns = dom.horizonChips.querySelectorAll(".chip-btn");
+            for (var i = 0; i < btns.length; i++) btns[i].classList.remove("active");
+          }
+        }
+
+        function showScreen(name) {
+          dom.stepInput.style.display = name === "input" ? "block" : "none";
+          dom.stepSim.style.display = name === "sim" ? "block" : "none";
+          dom.stepWait.style.display = name === "wait" ? "block" : "none";
+          dom.stepResult.style.display = name === "result" ? "block" : "none";
+        }
+
+        // ===== Step 2: 로컬 자기소개 분석 =====
+        var STOPWORDS = {
+          "나": 1, "나는": 1, "내가": 1, "나를": 1, "나의": 1, "저": 1, "저는": 1, "제가": 1, "저를": 1,
+          "우리": 1, "평소": 1, "아직": 1, "조금": 1, "약간": 1, "오늘": 1, "내일": 1, "어제": 1,
+          "왼쪽": 1, "오른쪽": 1, "가끔": 1, "자주": 1, "항상": 1, "계속": 1, "정말": 1, "진짜": 1,
+          "너무": 1, "완전": 1, "매우": 1, "많이": 1, "그냥": 1, "최근": 1, "요즘": 1, "올해": 1,
+          "내년": 1, "현재": 1, "지금": 1, "앞으로": 1, "미래": 1, "사람": 1, "생각": 1, "마음": 1,
+          "기분": 1, "정도": 1, "때문": 1, "경우": 1, "자신": 1, "원래": 1, "다시": 1, "먼저": 1,
+          "거의": 1, "전혀": 1, "아마": 1, "혹시": 1, "결국": 1, "일단": 1, "사실": 1, "솔직히": 1,
+          "하나": 1, "어떤": 1, "이런": 1, "그런": 1, "저런": 1, "여기": 1, "거기": 1, "이것": 1,
+          "그것": 1, "저것": 1, "부분": 1, "상황": 1, "느낌": 1, "시간": 1, "인생": 1, "목표": 1,
+          "고민": 1, "습관": 1, "성격": 1, "회사": 1, "직장": 1, "학교": 1, "살짝": 1, "점점": 1
+        };
+        var PARTICLE_TAILS = [
+          "에서는", "에서도", "에게는", "에게도", "으로는", "으로도", "까지는", "부터는",
+          "에서", "에게", "으로", "하고", "이며", "인데", "부터", "까지", "처럼", "보다",
+          "은", "는", "이", "가", "을", "를", "에", "의", "로", "과", "와", "도", "만", "랑"
+        ];
+        var VERB_TAIL_RE = /(하고|하며|해서|해도|하는|하다|했다|한다|해요|싶고|싶다|싶어|싶은|되다|되는|되고|됐다|된다|이다|이고|이며|입니다|습니다|어요|아요|네요|지만|는데|면서|려고|겠다|않고|않다|없고|없다|있고|있다|좋아|좋다|힘들|지치)$/;
+
+        var DOMAIN_DEFS = [
+          { key: "dev_tech", re: /(개발|코딩|프로그래밍|소프트웨어|백엔드|프론트엔드|서버|엔지니어|데이터|인공지능|ai|it|앱|웹|클라우드|컴공)/i },
+          { key: "design_creative", re: /(디자인|디자이너|ui|ux|영상|편집|일러스트|그림|사진|건축|예술|음악|작곡|크리에이터)/i },
+          { key: "business", re: /(창업|사업|대표|자영업|가게|매장|프리랜서|외주|스마트스토어|브랜드|영업|마케팅|매출|거래처)/ },
+          { key: "student", re: /(학생|대학생|대학원|수험|시험|자격증|전공|졸업|학점|공부|논문|입시|국시|공시)/ },
+          { key: "job_search", re: /(취업|취준|이직|구직|면접|퇴사|포트폴리오|채용|인턴|공채)/ },
+          { key: "finance", re: /(돈|투자|주식|코인|저축|적금|지출|빚|대출|학자금|월세|전세|부동산|예산|자산|재테크)/ },
+          { key: "health_sport", re: /(운동|헬스|러닝|수영|등산|체력|건강|수면|식단|다이어트|재활|병원|불면|피로)/ },
+          { key: "relationship", re: /(연애|연인|결혼|친구|인맥|모임|동료|관계|소통|소개팅|커뮤니티)/ },
+          { key: "moving_travel", re: /(이사|자취|독립|해외|유학|워홀|여행|출장|이민|거주지|전학|발령)/ },
+          { key: "writing_media", re: /(글쓰기|작가|블로그|유튜브|채널|뉴스레터|출판|독서|기록|콘텐츠|번역|기자)/ },
+          { key: "family", re: /(가족|부모|어머니|아버지|형제|자매|육아|아이|자녀|출산|돌봄)/ },
+          { key: "work", re: /(직장|회사|업무|사무|팀|상사|야근|직무|부서|프로젝트|실무|관리)/ }
+        ];
+
+        function hashString(str) {
+          var h = 2166136261 >>> 0;
+          for (var i = 0; i < str.length; i++) {
+            h ^= str.charCodeAt(i);
+            h = Math.imul(h, 16777619) >>> 0;
+          }
+          return h >>> 0;
+        }
+
+        function analyzeBio(bio) {
+          var raw = String(bio || "").trim();
+          var age = null;
+          var am = raw.match(/(?:만\s*)?(\d{2})\s*(?:살|세)/);
+          if (am) {
+            var n = Number(am[1]);
+            if (n >= 10 && n <= 95) age = n;
+          }
+
+          var domains = [];
+          for (var d = 0; d < DOMAIN_DEFS.length; d++) {
+            if (DOMAIN_DEFS[d].re.test(raw)) domains.push(DOMAIN_DEFS[d].key);
+          }
+
+          // 안전한 2~6자 한글 명사 토큰만 추출 (반드시 「키워드」 관련 프레임에서만 사용)
+          var rawTokens = raw.split(/[\s,.!?;:/()[\]{}"'~·]+/);
+          var seen = {};
+          var keywords = [];
+          for (var i = 0; i < rawTokens.length; i++) {
+            var t = rawTokens[i].replace(/[^가-힣]/g, "");
+            if (t.length < 2) continue;
+            if (STOPWORDS[t]) continue;
+            for (var p = 0; p < PARTICLE_TAILS.length; p++) {
+              var tail = PARTICLE_TAILS[p];
+              if (t.length > tail.length + 1 && t.slice(-tail.length) === tail) {
+                t = t.slice(0, -tail.length);
+                break;
+              }
+            }
+            if (t.length < 2 || t.length > 6) continue;
+            if (STOPWORDS[t] || VERB_TAIL_RE.test(t)) continue;
+            if (/(살|세|년|개월|월|일|주|시간|원)$/.test(t)) continue;
+            if (!seen[t]) {
+              seen[t] = 1;
+              keywords.push(t);
+            }
+          }
+
+          var h = hashString(raw);
+          var hr = makeRng(h ^ 0x517cc1b7);
+          var uniqRatio = rawTokens.length ? Object.keys(seen).length / rawTokens.length : 0.5;
+          var sentCount = Math.max(1, (raw.match(/[.!?\n]+/g) || []).length);
+          var lenNorm = clamp(raw.length / 260, 0, 1);
+
+          var countMatch = function (re) { return (raw.match(re) || []).length; };
+          var pushHits = countMatch(/(목표|계획|준비|도전|시작|개발|공부|이직|창업|진행|투자)/g);
+          var riskHits = countMatch(/(고민|불안|걱정|부채|빚|대출|야근|피로|퇴사|수면|지출)/g);
+          var stableHits = countMatch(/(꾸준|루틴|매일|운동|저축|정리|관리|유지|안정)/g);
+          var socialHits = countMatch(/(사람|친구|가족|팀|동료|거래처|모임|연락|협업)/g);
+
+          var latent = {
+            inertia: clamp(0.46 + stableHits * 0.06 - pushHits * 0.015 + lenNorm * 0.06 + (hr() - 0.5) * 0.14, 0.12, 0.92),
+            volatility: clamp(0.38 + riskHits * 0.055 + pushHits * 0.025 - stableHits * 0.025 + (hr() - 0.5) * 0.18, 0.14, 0.94),
+            momentum: clamp(0.05 + pushHits * 0.065 - riskHits * 0.055 + (hr() - 0.5) * 0.24, -0.85, 0.85),
+            coupling: clamp(0.42 + socialHits * 0.06 + (hr() - 0.5) * 0.18, 0.12, 0.92),
+            slack: clamp(0.54 - riskHits * 0.05 + stableHits * 0.05 + (hr() - 0.5) * 0.18, 0.12, 0.92),
+            sensitivity: clamp(0.44 + uniqRatio * 0.14 + Math.min(0.12, sentCount * 0.02) + (hr() - 0.5) * 0.16, 0.14, 0.92),
+            drift: clamp((pushHits - riskHits) * 0.04 + (hr() - 0.5) * 0.16, -0.6, 0.6)
+          };
+
+          return {
+            age: age,
+            domains: domains,
+            keywords: keywords.slice(0, 6),
+            latent: latent
+          };
+        }
+
+        // ===== Step 3: 실제 1,000,000회 4차원 결합 몬테카를로 시뮬레이션 =====
+        // axis 0=x(일·활동), 1=y(재정), 2=z(관계), 3=w(건강·생활)
+        function stepState(st, latent, dt, sqrtDt, gauss, rng) {
+          var x = st[0], y = st[1], z = st[2], w = st[3];
+          var sig = (0.28 + latent.volatility * 0.72) * sqrtDt;
+
+          var shock = 0, shockAxis = -1;
+          if (rng() < (0.05 + latent.volatility * 0.045) * dt * 2.1) {
+            shock = Math.tan(Math.PI * (rng() - 0.5)) * (0.15 + latent.volatility * 0.18);
+            shock = clamp(shock, -2.2, 2.2);
+            var ar = rng();
+            if (ar < 0.28) shockAxis = 0;
+            else if (ar < 0.52) shockAxis = 1;
+            else if (ar < 0.76) shockAxis = 2;
+            else shockAxis = 3;
+          }
+
+          var overheat = x > 0.75 ? (x - 0.75) * 0.42 : 0;
+          var fatigue = w < -0.6 ? (w + 0.6) * 0.48 : 0;
+          var relSpill = Math.abs(z) > 0.65 ? Math.sin(z) * 0.18 : 0;
+
+          var sx = shockAxis === 0 ? shock : (shockAxis === 2 ? shock * 0.3 : 0);
+          var sy = shockAxis === 1 ? shock : (shockAxis === 0 ? shock * 0.32 : 0);
+          var sz = shockAxis === 2 ? shock : (shockAxis === 3 ? shock * 0.2 : 0);
+          var sw = shockAxis === 3 ? shock : (shockAxis === 0 ? -Math.abs(shock) * 0.22 : 0);
+
+          var dx = (latent.momentum * 0.22 + latent.drift * 0.15 + fatigue + relSpill - 0.18 * x) * dt + gauss() * sig * 0.64 + sx * 0.48;
+          var dy = ((latent.slack - 0.45) * 0.20 + latent.momentum * 0.12 + x * 0.09 - 0.17 * y) * dt + gauss() * sig * 0.58 + sy * 0.46;
+          var dz = ((latent.coupling - 0.45) * 0.18 + latent.sensitivity * 0.08 * Math.sin(x - y) - 0.18 * z) * dt + gauss() * sig * 0.56 + sz * 0.46;
+          var dw = ((latent.inertia - 0.45) * 0.18 - overheat + (latent.slack - 0.5) * 0.10 - 0.18 * w) * dt + gauss() * sig * 0.54 + sw * 0.46;
+
+          st[0] = clamp(x + dx, -2.8, 2.8);
+          st[1] = clamp(y + dy, -2.8, 2.8);
+          st[2] = clamp(z + dz, -2.8, 2.8);
+          st[3] = clamp(w + dw, -2.8, 2.8);
+
+          return { shock: shock, shockAxis: shockAxis };
+        }
+
+        function runMonteCarlo1M(latent, totalSteps, runId, onProgress) {
+          return new Promise(function (resolve) {
+            var chosenIndex = secureRandInt(TOTAL_TRIALS);
+            var worldlineSeed = secureRandUint32();
+            if (worldlineSeed === app.lastWorldlineSeed) {
+              worldlineSeed = (worldlineSeed ^ 0x9e3779b9) >>> 0;
+            }
+            app.lastWorldlineSeed = worldlineSeed;
+
+            var dt = 1.0 / totalSteps;
+            var sqrtDt = Math.sqrt(dt);
+            var initState = [
+              latent.momentum * 0.35,
+              (latent.slack - 0.5) * 0.4,
+              (latent.coupling - 0.5) * 0.35,
+              (latent.inertia - 0.5) * 0.35
+            ];
+
+            // 메모리 절약형 히스토그램(240개 구간, 점수 범위 -3.0 ~ +3.0)
+            var HIST_BINS = 240;
+            var HIST_MIN = -3.0, HIST_MAX = 3.0;
+            var hist = new Uint32Array(HIST_BINS);
+            var done = 0;
+
+            function chunk() {
+              if (runId !== app.runId) return;
+              var end = Math.min(TOTAL_TRIALS, done + CHUNK_SIZE);
+              var rng = makeRng((worldlineSeed ^ Math.imul(done + 1, 0x9e3779b1)) >>> 0);
+              var gauss = makeGaussian(rng);
+              var st = [0, 0, 0, 0];
+
+              for (var i = done; i < end; i++) {
+                st[0] = initState[0]; st[1] = initState[1]; st[2] = initState[2]; st[3] = initState[3];
+                for (var t = 0; t < totalSteps; t++) {
+                  stepState(st, latent, dt, sqrtDt, gauss, rng);
+                }
+                var score = st[0] * 0.30 + st[1] * 0.25 + st[2] * 0.22 + st[3] * 0.23;
+                var b = Math.floor(((score - HIST_MIN) / (HIST_MAX - HIST_MIN)) * HIST_BINS);
+                if (b < 0) b = 0;
+                else if (b >= HIST_BINS) b = HIST_BINS - 1;
+                hist[b]++;
+              }
+
+              done = end;
+              onProgress(done);
+
+              if (done < TOTAL_TRIALS) {
+                app.simTimer = setTimeout(chunk, 0);
+              } else {
+                var prng = makeRng(worldlineSeed ^ 0x85ebca6b);
+                var pgauss = makeGaussian(prng);
+                var pst = initState.slice();
+                var shockCount = 0;
+                var peakSwing = 0;
+                for (var k = 0; k < totalSteps; k++) {
+                  var res = stepState(pst, latent, dt, sqrtDt, pgauss, prng);
+                  if (Math.abs(res.shock) > 0.65) shockCount++;
+                  if (Math.abs(res.shock) > peakSwing) peakSwing = Math.abs(res.shock);
+                }
+                var chosenScore = pst[0] * 0.30 + pst[1] * 0.25 + pst[2] * 0.22 + pst[3] * 0.23;
+                var cb = Math.floor(((chosenScore - HIST_MIN) / (HIST_MAX - HIST_MIN)) * HIST_BINS);
+                if (cb < 0) cb = 0;
+                else if (cb >= HIST_BINS) cb = HIST_BINS - 1;
+                var lower = 0;
+                for (var hi = 0; hi < cb; hi++) lower += hist[hi];
+                lower += hist[cb] * 0.5;
+
+                resolve({
+                  chosenIndex: chosenIndex + 1,
+                  worldlineSeed: worldlineSeed,
+                  initState: initState,
+                  finalState: pst,
+                  shockCount: shockCount,
+                  peakSwing: peakSwing,
+                  percentile: clamp((lower / TOTAL_TRIALS) * 100, 0.1, 99.9)
+                });
+              }
+            }
+
+            app.simTimer = setTimeout(chunk, 0);
+          });
+        }
+
+        function replayByPeriods(worldMeta, latent, periodCount) {
+          var subSteps = 4;
+          var dt = 1.0 / Math.max(4, periodCount * subSteps);
+          var sqrtDt = Math.sqrt(dt);
+          var rng = makeRng(worldMeta.worldlineSeed ^ 0x27d4eb2f);
+          var gauss = makeGaussian(rng);
+          var st = worldMeta.initState.slice();
+          var out = [];
+
+          for (var p = 0; p < periodCount; p++) {
+            var start = st.slice();
+            var maxShock = 0, shockAxis = -1;
+            for (var s = 0; s < subSteps; s++) {
+              var ev = stepState(st, latent, dt, sqrtDt, gauss, rng);
+              if (Math.abs(ev.shock) > Math.abs(maxShock)) {
+                maxShock = ev.shock;
+                shockAxis = ev.shockAxis;
+              }
+            }
+            var deltas = [st[0] - start[0], st[1] - start[1], st[2] - start[2], st[3] - start[3]];
+            var domAxis = 0;
+            for (var a = 1; a < 4; a++) {
+              if (Math.abs(deltas[a]) > Math.abs(deltas[domAxis])) domAxis = a;
+            }
+            var mag = Math.abs(deltas[0]) + Math.abs(deltas[1]) + Math.abs(deltas[2]) + Math.abs(deltas[3]);
+            var absS = Math.abs(maxShock);
+            var severity = absS > 1.05 ? "major" : (absS > 0.55 || mag > 0.9 ? "moderate" : "minor");
+            out.push({
+              index: p,
+              deltas: deltas,
+              domAxis: domAxis,
+              domDir: deltas[domAxis] >= 0 ? 1 : -1,
+              shockAxis: shockAxis,
+              maxShock: maxShock,
+              absShock: absS,
+              severity: severity,
+              mag: mag
+            });
+          }
+          return out;
+        }
+
+        // ===== 풍부한 건조 사실형 한국어 사건 라이브러리 (190+ 패턴) =====
+        var CAT_META = {
+          work: { label: "일·활동", cls: "work" },
+          finance: { label: "재정", cls: "finance" },
+          relation: { label: "관계", cls: "relation" },
+          health: { label: "건강·생활", cls: "health" },
+          shock: { label: "외부 변수", cls: "shock" },
+          mix: { label: "복합", cls: "mix" }
+        };
+
+        var EVENT_BANK = {
+          work: {
+            pos: [
+              "오래 준비한 실무 결과물이 처음으로 외부에서 채택돼 후속 일정이 잡혔다.",
+              "진행 방식을 단순화한 뒤 작업 소요 시간이 절반 가까이로 줄어 새 과제를 하나 더 맡았다.",
+              "기존 역할에 별도 프로젝트 책임 범위가 추가되면서 실무 권한이 넓어졌다.",
+              "예상보다 빠른 시점에 1차 마감을 끝내고 남은 일정으로 추가 검증을 마쳤다.",
+              "중단됐던 내부 기획안 1건이 재검토 대상에 올라 다시 추진되기 시작했다.",
+              "협업 파트너로부터 정식 연장 제안을 받아 향후 6개월 일정이 확정됐다.",
+              "반복되던 행정 절차 2단계를 없애고 핵심 작업에 쓰는 비중을 늘렸다.",
+              "외부 실무자 앞에서 진행한 발표가 좋은 평가를 받아 다음 분기 공동 과제가 열렸다.",
+              "몇 달째 막혀 있던 승인 절차가 통과되면서 보류 중이던 실행 단계에 들어갔다.",
+              "초기 시제품을 공개한 직후 예상보다 많은 피드백이 접수돼 개선 작업에 착수했다.",
+              "팀 내 업무 배치가 조정되면서 본인이 가장 익숙한 분야를 전담하게 됐다.",
+              "별도로 정리해 둔 업무 매뉴얼이 조직 공용 문서로 채택됐다.",
+              "3개월 동안 병행하던 두 과제 중 우선순위가 높은 쪽의 성과를 먼저 마무리했다.",
+              "이전에는 외부에 맡기던 작업 일부를 직접 처리할 수 있게 돼 의존도가 줄었다.",
+              "작은 규모로 시작한 실험 과제가 정식 일정으로 편입됐다.",
+              "실무 일정의 병목 원인을 찾아 수정한 뒤 주간 처리량이 눈에 띄게 늘었다.",
+              "중간 점검에서 기준 점수를 크게 넘겨 예정보다 빠르게 다음 단계로 넘어갔다.",
+              "협업 대상이 늘어나면서 하루 일정을 오전·오후 블록으로 새로 나눴다.",
+              "예전에 남겨 둔 작업 기록을 바탕으로 비슷한 문제를 하루 만에 해결했다.",
+              "외부 교육 또는 세미나에서 배운 절차를 실제 업무에 바로 적용해 효과를 확인했다.",
+              "진행 중인 프로젝트의 핵심 지표가 목표치를 2개월 앞서 달성했다.",
+              "상급자 또는 발주처의 신임을 얻어 일정 조율 권한을 직접 넘겨받았다.",
+              "복잡하게 얽혀 있던 산출물 구조를 단순화해 인수인계 시간을 크게 줄였다."
+            ],
+            neg: [
+              "진행 중이던 계획의 기준이 갑작스럽게 바뀌면서 절반 이상을 처음부터 다시 작성했다.",
+              "주요 협업 일정이 두 차례 연기되면서 연말까지 예정됐던 마감 계획이 전면 수정됐다.",
+              "역할 분담이 명확하지 않아 중복 작업이 발생했고, 마무리까지 3주 가까이 더 걸렸다.",
+              "핵심 담당자 1명이 자리를 비우면서 관련 실무가 한동안 본인 쪽으로 몰렸다.",
+              "준비하던 제안이 최종 검토 단계에서 보류 처리돼 당분간 실행이 중단됐다.",
+              "예상하지 못한 오류와 수정 요청이 겹치며 주말까지 포함해 밀린 작업을 처리했다.",
+              "외부 요구 사항이 계속 늘어나 기존 일정표로는 마감을 맞추기 어려워졌다.",
+              "진행하던 과제 2건의 마감이 같은 주로 겹치면서 일부 완성도가 기준에 못 미쳤다.",
+              "중간 보고에서 방향성이 맞지 않는다는 지적을 받아 1차 결과물을 폐기했다.",
+              "기초 자료 일부가 누락된 사실이 늦게 확인돼 재조사 작업을 거쳤다.",
+              "작업 도중 우선순위가 급히 변경되면서 한 달간 진행한 분량이 뒷순위로 밀렸다.",
+              "협업 상대와의 회신 지연으로 실제 진행 기간이 당초 계획보다 2배 길어졌다.",
+              "반복되는 회의와 보고 일정 때문에 집중 작업 시간이 주당 절반 이하로 줄었다.",
+              "새로 도입된 절차에 적응하는 과정에서 초기 실수가 2건 발생해 바로잡았다.",
+              "예정돼 있던 지원이나 예산 배정이 축소되면서 계획 규모를 줄였다.",
+              "오래 사용하던 도구와 작업 환경이 바뀐 직후 생산성이 몇 주간 떨어졌다.",
+              "마감 직전에 추가 조건이 붙어 예정된 휴일을 반납하고 수정본을 제출했다.",
+              "동일한 문제가 두 번째로 재발해 임시 조치가 아닌 구조적 재작업을 시작했다.",
+              "기대했던 결과물이 내부 기준을 통과하지 못해 보완 제출 일정이 잡혔다."
+            ],
+            neu: [
+              "일하는 시간대를 기존보다 1시간 앞당겨 2개월간 시험 적용했다.",
+              "진행 중인 과제를 성격별로 다시 분류해 관리 문서 1개로 통합했다.",
+              "기존 방식과 새로운 방식을 한 달간 병행 비교한 뒤 한쪽으로 통일했다.",
+              "주간 업무 기록 형식을 단순 표 형태로 바꾸고 매주 금요일 점검을 시작했다.",
+              "연말을 앞두고 사용하지 않는 보관 파일과 진행 종료 항목을 일괄 정리했다.",
+              "당분간 새 과제를 받지 않고 진행 중인 2건만 마무리하는 기간을 두었다.",
+              "외부 미팅 비중을 줄이고 문서 기반 비동기 소통으로 방식을 전환했다.",
+              "담당 영역 일부를 다른 인원에게 넘기고 대신 다른 세부 업무를 맡았다.",
+              "분기 단위로 목표를 점검하는 일정을 캘린더에 고정했다.",
+              "작업 공간에서 사용하는 장비 구성을 다시 배치하고 단축 절차를 정리했다."
+            ]
+          },
+          finance: {
+            pos: [
+              "미뤄 두었던 환급·정산 절차가 끝나 예상하지 못한 금액이 계좌로 들어왔다.",
+              "고정 지출 항목 2개를 정리하면서 매달 빠져나가는 비용이 눈에 띄게 줄었다.",
+              "계약 조건을 재조정해 기존보다 나은 단가나 수당을 적용받기 시작했다.",
+              "장기 보유 중이던 자산 일부를 정리해 유동성 여유 자금을 확보했다.",
+              "예산 상한선을 정해 3개월간 지킨 덕분에 비상금 계좌 잔고가 목표치에 도달했다.",
+              "불필요한 구독 서비스와 정기 결제를 일괄 해지해 연간 지출 부담을 낮췄다.",
+              "추가 업무 또는 단기 프로젝트 보수가 입금돼 밀린 비용을 한 번에 정리했다.",
+              "금융 상품 조건을 비교한 뒤 수수료나 이자 부담이 낮은 곳으로 갈아탔다.",
+              "세금·공과금 납부 방식과 공제 항목을 점검해 예상보다 적은 금액을 납부했다.",
+              "큰 지출을 앞두고 사전 비교를 거쳐 애초 예상가보다 약 15% 저렴하게 계약을 마쳤다.",
+              "분산 관리하던 통장과 카드를 단순화해 월별 현금 흐름 파악이 쉬워졌다.",
+              "오래 상환해 온 소액 부채 또는 할부 항목 1건을 만기 전에 모두 갚았다.",
+              "수입이 늘어난 시점에 자동이체 저축 비율을 상향 조정해 고정 저축액을 키웠다."
+            ],
+            neg: [
+              "필수 장비나 기기가 갑자기 고장 나 예정에 없던 교체 비용이 발생했다.",
+              "고정 지출이 예상보다 커지면서 기존 이용 항목 2건을 해지하고 예산을 다시 짰다.",
+              "계약 조건 일부가 변경되면서 입금 시점이 다음 달 중순으로 밀렸다.",
+              "예상하지 못한 수리비·관리비 청구서가 나와 비상금 일부를 꺼내 썼다.",
+              "생활비 변동 폭이 커져 두 달 연속으로 계획한 저축 금액을 채우지 못했다.",
+              "결제 일정이 겹치면서 단기 현금 흐름이 빠듯해져 큰 지출 계획을 연기했다.",
+              "수수료나 연회비 등 놓치고 있던 반복 결제 내역을 뒤늦게 확인했다.",
+              "보유 중인 자산의 평가 가치가 단기간에 떨어져 비중을 다시 점검했다.",
+              "예정돼 있던 보너스나 부수입이 축소되면서 하반기 예산안을 수정했다.",
+              "급한 이동·숙박 비용이 발생해 해당 분기 여가 예산을 모두 소진했다.",
+              "물가 또는 임차 관련 비용이 오르며 매달 나가는 기본 생활비가 증가했다.",
+              "환불·취소 절차가 길어져 묶인 자금을 몇 주간 사용하지 못했다.",
+              "할부 결제가 한꺼번에 누적된 시기를 지나며 신규 소비를 2개월간 중단했다."
+            ],
+            neu: [
+              "지출 내역을 항목별로 다시 분류해 월말 결산 표를 새로 만들었다.",
+              "사용 빈도가 낮은 카드 1장을 해지하고 결제 수단을 주력 1~2개로 줄였다.",
+              "큰 금액의 예정 지출 1건을 다음 분기로 미루고 대신 현금 비중을 유지했다.",
+              "비상금 계좌와 일반 생활비 계좌를 분리해 자동이체 날짜를 조정했다.",
+              "연간 고정비(보험·통신·구독) 목록을 한 장으로 정리하고 갱신일을 기록했다.",
+              "가계부 기록 방식을 영수증 보관에서 주간 합산 점검 방식으로 바꿨다.",
+              "예상 수입 변동에 대비해 최소 생활비 기준선을 다시 계산했다."
+            ]
+          },
+          relation: {
+            pos: [
+              "2년 넘게 연락이 뜸했던 지인으로부터 먼저 연락이 와 다시 왕래가 이어졌다.",
+              "지인의 소개로 전혀 다른 분야의 사람과 짧은 협업 일정이 성사됐다.",
+              "가까운 주변 사람과 솔직한 대화를 나눈 뒤 오랫동안 쌓인 오해가 정리됐다.",
+              "새로 참여한 소규모 모임에서 관심사가 맞는 사람 2명과 정기적으로 만나기 시작했다.",
+              "예상치 못한 상황에서 동료 또는 지인의 실무 도움을 받아 일정 지연을 막았다.",
+              "가족 모임에서 그동안 미뤄 두었던 공동 일정이 무리 없이 합의됐다.",
+              "이전 직장·학교에서 알던 사람과 우연히 다시 일로 연결됐다.",
+              "정기적으로 안부를 주고받는 핵심 인맥이 늘면서 정보 교환 속도가 빨라졌다.",
+              "타인에게 먼저 건넨 작은 제안이 계기가 돼 몇 달간 이어지는 교류가 시작됐다.",
+              "관계 유지에 들던 불필요한 부담이 줄고 편하게 연락할 수 있는 사이가 뚜렷해졌다."
+            ],
+            neg: [
+              "일정과 기준에 대한 이견이 누적되면서 기존 모임 한 곳에서 빠져나왔다.",
+              "가족이나 가까운 주변 사람의 일정 변동으로 본인의 계획까지 함께 조정됐다.",
+              "협업하던 상대와의 소통 방식이 맞지 않아 중간에 역할을 분리하기로 결정했다.",
+              "약속이 반복해서 취소된 끝에 연락 빈도가 눈에 띄게 줄었다.",
+              "예상하지 못한 말실수나 전달 누락으로 관계가 한동안 어색해졌다.",
+              "주변의 기대와 본인의 현재 상황이 어긋나 불필요한 갈등이 한 차례 있었다.",
+              "거리가 멀어지거나 생활 패턴이 달라지며 자주 보던 지인과 멀어졌다.",
+              "타인의 급한 부탁을 받아들였다가 본인 일정이 일주일 이상 밀렸다.",
+              "공동으로 준비하던 모임이나 약속이 참여 인원 부족으로 무산됐다.",
+              "오래 유지해 온 관계 1건에서 연락 주기를 의도적으로 줄이는 쪽을 택했다."
+            ],
+            neu: [
+              "메신저 알림을 정리하고 정기적으로 연락할 사람 목록을 다시 추렸다.",
+              "주말 만남 비중을 절반으로 줄이고 평일 짧은 식사 약속 위주로 바꿨다.",
+              "새로 알게 된 사람들과의 연락처를 분야별로 구분해 정리했다.",
+              "가족이나 가까운 지인과의 주요 기념일·일정을 연간 캘린더에 한꺼번에 입력했다.",
+              "모임 참여 횟수를 월 1~2회 수준으로 고정하고 추가 참석은 보류했다."
+            ]
+          },
+          health: {
+            pos: [
+              "주거 공간이나 작업 환경 배치를 완전히 바꾸면서 동선과 수면 시간이 크게 개선됐다.",
+              "취침과 기상 시각을 1시간 앞당긴 생활을 3개월간 유지해 피로도가 줄었다.",
+              "정기 검진 수치가 이전보다 안정적인 범위로 돌아왔다.",
+              "하루 30분 이상의 걷기 또는 가벼운 운동을 주 4회 이상 이어가는 패턴이 자리 잡았다.",
+              "오래 미뤄 둔 치과·안과 등 기본 진료를 모두 마치고 관리 주기를 정했다.",
+              "책상 높이와 조명, 의자 위치를 조정한 뒤 목과 어깨 불편감이 크게 줄었다.",
+              "저녁 시간 카페인과 야식 빈도를 줄이면서 수면의 질이 뚜렷하게 좋아졌다.",
+              "복잡하게 쌓여 있던 집 안 물건 상당수를 처분해 정리 시간이 절반으로 줄었다.",
+              "주말 하루를 온전한 휴식일로 비워 두는 규칙이 정착했다.",
+              "실내 환기와 청소 주기를 고정하면서 전반적인 생활 컨디션이 고르게 유지됐다."
+            ],
+            neg: [
+              "건강검진에서 추가 확인 항목이 나와 생활 습관과 식단을 전면 조정했다.",
+              "무리한 일정이 겹치며 컨디션이 급격히 떨어져 잡혀 있던 약속 2건을 취소하고 휴식했다.",
+              "수면 시간이 2주 넘게 불규칙해지면서 집중력 저하와 잦은 피로가 이어졌다.",
+              "장시간 앉아 일한 영향으로 허리·목 통증이 올라와 물리치료 또는 스트레칭을 시작했다.",
+              "계절 변화 시기에 컨디션이 무너지며 계획한 운동 일정을 3주간 중단했다.",
+              "불규칙한 식사 습관이 이어져 소화 불편으로 며칠간 식단을 제한했다.",
+              "소음 또는 냉난방 문제로 거주 환경 만족도가 떨어져 개선 조치를 알아봤다.",
+              "과로가 누적된 직후 회복 기간이 예상보다 길어져 일주일간 업무량을 크게 줄였다.",
+              "시력 피로가 심해져 화면 사용 시간을 제한하고 안경 또는 조명을 점검했다.",
+              "생활 동선이 길어지면서 출퇴근·이동 피로가 눈에 띄게 쌓였다."
+            ],
+            neu: [
+              "오랜 기간 미뤄 둔 이사·거주지 변경 논의가 구체적인 날짜로 확정됐다.",
+              "계절 교체 시점에 맞춰 침구와 수납 구조를 한 번에 정리했다.",
+              "병원 방문·검진 일정을 상반기와 하반기로 나눠 예약 목록에 올려 두었다.",
+              "주중 저녁 식사 메뉴를 단순화하고 장보기 주기를 주 1회로 고정했다.",
+              "휴대폰 야간 방해 금지 시간대를 새로 설정해 수면 전 화면 노출을 줄였다.",
+              "출퇴근 경로를 1개 바꾼 뒤 이동 소요 시간과 혼잡도를 비교 점검했다."
+            ]
+          },
+          shock: {
+            pos: [
+              "우연히 제출하거나 올려 둔 기록이 외부 관계자 눈에 띄어 예상 못한 제안으로 이어졌다.",
+              "외부 환경이나 제도 변경이 본인에게 유리하게 작용해 준비 기간이 크게 단축됐다.",
+              "예상치 못한 결원이 발생하면서 대기자 명단에 있던 건이 본인 차례로 넘어왔다.",
+              "중단될 뻔한 일정이 막판에 대체 경로가 열리며 계획보다 더 나은 조건으로 성사됐다.",
+              "오래 전에 해 둔 작은 신청 1건이 뒤늦게 선정 통보를 받았다."
+            ],
+            neg: [
+              "관련 규정이나 이용하던 플랫폼 정책이 바뀌면서 기존 작업 방식을 통째로 교체했다.",
+              "조직 내부 개편으로 담당자와 소속 구조가 하루아침에 변경됐다.",
+              "예기치 않은 교통·기상 변수로 중요한 이동 일정이 취소돼 비대면 방식으로 급히 전환했다.",
+              "타인의 돌발적인 취소·탈퇴 결정으로 공동으로 진행하던 계획이 일시 중단됐다.",
+              "중요한 자료나 기기에 문제가 생겨 백업본을 기준으로 며칠간 복구 작업을 거쳤다.",
+              "이용하던 핵심 서비스의 요금제 또는 지원 범위가 갑자기 축소됐다.",
+              "예상치 못한 법적·행정 서류 보완 요청이 들어와 1주일간 다른 일을 멈추고 처리했다.",
+              "주요 일정 당일 상대측 사정으로 시간과 장소가 전면 변경됐다.",
+              "보관 중이던 물품 또는 필수 부품의 수급이 끊겨 대체품을 급히 구했다.",
+              "갑작스러운 일정 공백이 생겨 당초 계획했던 1개월 단위 배치가 흐트러졌다."
+            ],
+            neu: [
+              "외부 사정으로 주요 마감일이 2주 늦춰지면서 생긴 시간을 내부 정리에 썼다.",
+              "거주지 주변 공사 또는 시설 변경으로 한 달간 일상 동선을 우회했다.",
+              "이용 중인 플랫폼의 화면 구조가 전면 개편돼 기존 설정을 다시 맞췄다.",
+              "예기치 않게 짧은 출장 또는 타 지역 방문 일정이 잡혀 주간 계획을 조정했다."
+            ]
+          },
+          mix: {
+            pos: [
+              "일정 과부하를 막기 위해 활동 범위 1건을 정리하자 컨디션과 재정 여유가 함께 개선됐다.",
+              "주변 사람과 진행한 소규모 협업이 성과로 이어져 비용 부담까지 줄어들었다.",
+              "생활 공간을 정돈한 직후 미루던 작업의 처리 속도가 뚜렷하게 올라갔다."
+            ],
+            neg: [
+              "컨디션 저하와 예상 밖 지출이 같은 시기에 겹치면서 계획 2건을 동시에 연기했다.",
+              "업무 지연이 주말 약속 취소로 이어지며 일과 관계 일정 모두를 다시 조정했다.",
+              "외부 일정 변경으로 추가 교통·숙박비와 체력 소모가 한꺼번에 발생했다."
+            ],
+            neu: [
+              "일정, 지출, 생활 리듬을 한 장의 월간 점검표로 묶어 2개월간 기록했다.",
+              "상반기 변동을 정리하고 하반기에는 변경 사항을 최소화하기로 기준을 세웠다."
+            ]
+          }
+        };
+
+        // 도메인 특화 구체 사건 풀 (사용자 자기소개와 매칭될 때 우선 투입)
+        var DOMAIN_EVENTS = {
+          dev_tech: [
+            { cat: "work", pol: "neg", text: "주요 기능 배포 직후 예기치 않은 오류가 발견돼 주말을 끼고 긴급 복구 작업을 진행했다." },
+            { cat: "work", pol: "pos", text: "반복 작업을 자동화하는 도구를 직접 만들어 팀 내 공용 도구로 넘겼다." },
+            { cat: "work", pol: "pos", text: "기존 시스템의 병목 구간을 개선해 응답 속도를 눈에 띄게 줄였다." },
+            { cat: "shock", pol: "neg", text: "사용하던 외부 라이브러리 또는 클라우드 요금 정책이 바뀌어 대체 구성을 적용했다." },
+            { cat: "work", pol: "neu", text: "개발 환경과 문서화 규칙을 정비하고 코드 리뷰 기준을 다시 맞췄다." }
+          ],
+          design_creative: [
+            { cat: "work", pol: "pos", text: "작업해 둔 포트폴리오 시안 1건이 외부 관계자 눈에 띄어 실제 의뢰로 이어졌다." },
+            { cat: "work", pol: "neg", text: "최종 시안 승인 직전에 콘셉트가 전면 수정되면서 핵심 작업물을 다시 만들었다." },
+            { cat: "work", pol: "neu", text: "자주 쓰는 템플릿과 리소스 라이브러리를 정리해 작업 준비 시간을 줄였다." }
+          ],
+          business: [
+            { cat: "finance", pol: "pos", text: "핵심 거래처 1곳과 조건을 재협상하면서 단가 대신 계약 기간을 연장하는 쪽으로 합의했다." },
+            { cat: "work", pol: "pos", text: "신규 문의가 한 달 새 크게 늘어나 외부 인력을 단기로 보조 투입했다." },
+            { cat: "finance", pol: "neg", text: "예상보다 재고·운영비가 늘어나 수익성이 낮은 품목 2개를 정리했다." },
+            { cat: "shock", pol: "neg", text: "주요 플랫폼 노출 알고리즘 또는 수수료 정책이 변경돼 유입 경로를 수정했다." }
+          ],
+          student: [
+            { cat: "work", pol: "neu", text: "수강 또는 학습 계획을 크게 수정하면서 핵심 과목 2개에 시간을 집중 배치했다." },
+            { cat: "work", pol: "neg", text: "예상치 못한 평가 방식 변경으로 준비해 둔 자료를 전면 재정리했다." },
+            { cat: "work", pol: "pos", text: "모의 평가 또는 중간 과제에서 목표 기준을 넘기며 이후 학습 속도가 안정됐다." },
+            { cat: "relation", pol: "pos", text: "같은 목표를 가진 학습 모임 인원들과 자료를 교류하며 진행률을 맞췄다." }
+          ],
+          job_search: [
+            { cat: "work", pol: "pos", text: "지원 방향을 전면 수정한 뒤 처음으로 최종 면접 단계까지 진입했다." },
+            { cat: "work", pol: "neg", text: "합격 가능성이 높다고 본 곳에서 최종 탈락 통보를 받고 준비 전략을 다시 짰다." },
+            { cat: "work", pol: "neu", text: "이력서와 경력 기술서 구성을 직무 기준으로 전면 개편하고 지원 기준을 좁혔다." },
+            { cat: "shock", pol: "pos", text: "예전에 지원했던 곳의 채용 담당자로부터 별도 포지션 제안 연락이 왔다." }
+          ],
+          finance: [
+            { cat: "finance", pol: "pos", text: "포트폴리오 비중을 정기 점검하고 변동성이 큰 항목 일부를 안전 자산으로 옮겼다." },
+            { cat: "finance", pol: "neg", text: "단기 변동 폭이 커진 구간에서 계획보다 낮은 가격에 일부를 정리했다." },
+            { cat: "finance", pol: "neu", text: "투자·저축 자동이체 기준일을 급여일 직후로 통일해 잔액 관리를 단순화했다." }
+          ],
+          health_sport: [
+            { cat: "health", pol: "pos", text: "운동 루틴의 강도와 휴식일을 조정한 뒤 기록이 꾸준히 개선됐다." },
+            { cat: "health", pol: "neg", text: "경미한 부상 또는 근육 피로가 올라와 2주간 운동 강도를 크게 낮추고 회복에 집중했다." },
+            { cat: "health", pol: "neu", text: "체성분·운동 기록을 주 1회 단위로 정리하며 목표 수치를 현실적으로 다시 잡았다." }
+          ],
+          writing_media: [
+            { cat: "work", pol: "pos", text: "꾸준히 올려 둔 글이나 콘텐츠 1편이 예상보다 넓게 퍼지며 신규 독자·구독자가 늘었다." },
+            { cat: "work", pol: "neg", text: "소재 고갈과 일정 지연이 겹쳐 정기 발행 주기를 한시적으로 늦췄다." },
+            { cat: "work", pol: "neu", text: "작업 중인 원고·콘텐츠 초안을 주제별로 묶어 발행 대기열을 새로 만들었다." }
+          ],
+          moving_travel: [
+            { cat: "health", pol: "neu", text: "거주지 후보 3곳을 직접 답사하고 출퇴근 시간과 생활 비용을 비교했다." },
+            { cat: "finance", pol: "neg", text: "이동 또는 계약 과정에서 예상하지 못한 부대비용이 추가 발생했다." },
+            { cat: "shock", pol: "neg", text: "교통편 또는 숙박 일정이 갑자기 변경돼 전체 동선을 하루 만에 다시 짰다." }
+          ],
+          family: [
+            { cat: "relation", pol: "neu", text: "가족 일정과 명절·기념일 계획을 미리 조율해 연간 일정을 확정했다." },
+            { cat: "finance", pol: "neg", text: "가족 관련 경조사 또는 돌봄 비용이 발생해 해당 월 예산을 재조정했다." },
+            { cat: "relation", pol: "pos", text: "오래 미뤄 둔 가족 공동 문제 1건이 대화를 통해 정리됐다." }
+          ],
+          relationship: [
+            { cat: "relation", pol: "pos", text: "정기적인 소규모 모임을 직접 꾸려 3개월 이상 꾸준히 이어갔다." },
+            { cat: "relation", pol: "neg", text: "연락 빈도와 기대치가 어긋난 관계 1건에 대해 선을 분명히 긋고 거리를 두었다." }
+          ],
+          work: [
+            { cat: "work", pol: "pos", text: "상반기 실무 평가에서 안정적인 결과를 얻으며 다음 과제 선택 폭이 넓어졌다." },
+            { cat: "work", pol: "neg", text: "내부 보고 절차가 추가되면서 단순 행정 처리 시간이 평소보다 크게 늘었다." }
+          ]
+        };
+
+        // 안전한 「키워드」 관련 프레임 (최대 2회만 삽입, 조사 깨짐 원천 차단)
+        var KEYWORD_FRAMES = [
+          { cat: "work", pol: "pos", make: function (kw) { return "오래 미뤄 두었던 「" + kw + "」 관련 일정을 실제로 착수해 첫 단계를 끝냈다."; } },
+          { cat: "work", pol: "neu", make: function (kw) { return "「" + kw + "」 관련 계획을 계속 유지할지 전면 수정할지 검토한 끝에 방향을 바꿨다."; } },
+          { cat: "mix", pol: "pos", make: function (kw) { return "「" + kw + "」 관련 준비 자료를 정리해 둔 덕분에 예상보다 빠르게 후속 일정이 잡혔다."; } },
+          { cat: "work", pol: "neg", make: function (kw) { return "「" + kw + "」 관련 일정이 외부 변수로 밀리면서 완료 시점을 다음 분기로 늦췄다."; } },
+          { cat: "finance", pol: "neu", make: function (kw) { return "「" + kw + "」 관련 지출과 투입 시간을 점검하고 월별 한도를 다시 설정했다."; } }
+        ];
+
+        function getDefaultUnitMode() {
+          if (app.totalMonths < 1) return "week";
+          if (app.totalMonths <= 18) return "month";
+          return "year";
+        }
+
+        function buildBuckets(unitMode) {
+          var today = app.today;
+          var target = app.targetDate;
+          var buckets = [];
+
+          if (unitMode === "week") {
+            var cur = addDays(today, 1);
+            var w = 1;
+            while (cur <= target && w <= 8) {
+              var end = addDays(cur, 6);
+              if (end > target) end = target;
+              buckets.push({
+                label: w + "주차",
+                subLabel: formatDateDot(cur) + " ~ " + formatDateDot(end),
+                yearOffset: 0,
+                startDate: cur,
+                endDate: end
+              });
+              cur = addDays(end, 1);
+              w++;
+            }
+          } else if (unitMode === "month") {
+            var curM = addDays(today, 1);
+            var idx = 0;
+            while (curM <= target && idx < 36) {
+              var y = curM.getFullYear();
+              var m = curM.getMonth();
+              var monthEnd = new Date(y, m, daysInMonth(y, m));
+              if (monthEnd > target) monthEnd = target;
+              buckets.push({
+                label: y + "년 " + (m + 1) + "월",
+                subLabel: (idx + 1) + "개월차",
+                yearOffset: y - today.getFullYear(),
+                startDate: curM,
+                endDate: monthEnd
+              });
+              curM = new Date(y, m + 1, 1);
+              idx++;
+            }
+          } else {
+            var curY = addDays(today, 1);
+            var yi = 0;
+            while (curY <= target && yi < 31) {
+              var yr = curY.getFullYear();
+              var yrEnd = new Date(yr, 11, 31);
+              if (yrEnd > target) yrEnd = target;
+              buckets.push({
+                label: yr + "년",
+                subLabel: (yi + 1) + "년차",
+                yearOffset: yr - today.getFullYear(),
+                startDate: curY,
+                endDate: yrEnd
+              });
+              curY = new Date(yr + 1, 0, 1);
+              yi++;
+            }
+          }
+          return buckets;
+        }
+
+        function sampleSortedDates(startDate, endDate, count, rng) {
+          var startMs = startDate.getTime();
+          var endMs = endDate.getTime();
+          var totalDays = Math.max(0, Math.round((endMs - startMs) / 86400000));
+          if (count <= 0) return [];
+          if (totalDays === 0) return [startDate];
+
+          var maxCount = Math.min(count, totalDays + 1);
+          var picked = [];
+          var used = {};
+          var segment = (totalDays + 1) / maxCount;
+
+          for (var i = 0; i < maxCount; i++) {
+            var segLo = Math.floor(i * segment);
+            var segHi = Math.max(segLo, Math.floor((i + 1) * segment) - 1);
+            var offset = segLo + Math.floor(rng() * (segHi - segLo + 1));
+            var guard = 0;
+            while (used[offset] && guard < 12) {
+              offset = Math.floor(rng() * (totalDays + 1));
+              guard++;
+            }
+            if (!used[offset]) {
+              used[offset] = 1;
+              picked.push(addDays(startDate, offset));
+            }
+          }
+          picked.sort(function (a, b) { return a.getTime() - b.getTime(); });
+          return picked;
+        }
+
+        function buildPeriodSummary(rec, mainCatLabel) {
+          var d = rec.deltas;
+          var posAxes = [], negAxes = [];
+          var names = ["일·활동", "재정", "관계", "건강·생활"];
+          for (var i = 0; i < 4; i++) {
+            if (d[i] > 0.25) posAxes.push(names[i]);
+            else if (d[i] < -0.25) negAxes.push(names[i]);
+          }
+          if (rec.severity === "major") {
+            return (rec.maxShock >= 0 ? "예상 밖 호재 또는 기회로 " : "큰 외부 변수와 변동으로 ") + josa(mainCatLabel, "이/가") + " 크게 움직인 기간이다.";
+          }
+          if (posAxes.length > 0 && negAxes.length > 0) {
+            return josa(posAxes[0], "은/는") + " 개선됐고 " + josa(negAxes[0], "은/는") + " 조정이 병행됐다.";
+          }
+          if (posAxes.length > 0) {
+            return posAxes.slice(0, 2).join("·") + " 영역 중심으로 안정적인 상승과 정리가 이어졌다.";
+          }
+          if (negAxes.length > 0) {
+            return negAxes.slice(0, 2).join("·") + " 영역의 부담이 커져 계획 수정과 속도 조절이 이뤄졌다.";
+          }
+          return "큰 외부 변수 없이 생활 리듬과 기존 계획이 비교적 안정적으로 유지됐다.";
+        }
+
+        function generateEventLog(analysis, worldMeta, unitMode) {
+          var buckets = buildBuckets(unitMode);
+          var records = replayByPeriods(worldMeta, analysis.latent, buckets.length);
+          var rng = makeRng((worldMeta.worldlineSeed ^ 0xc2b2ae35 ^ (unitMode.charCodeAt(0) * 97)) >>> 0);
+
+          var usedTexts = {};
+          var usedDomainIdx = {};
+          var kwUsedCount = 0;
+          var MAX_KW_USES = Math.min(2, analysis.keywords.length);
+          var axisToCat = ["work", "finance", "relation", "health"];
+          var totalEventsCap = unitMode === "year" ? Math.min(62, Math.max(12, buckets.length * 4)) : 48;
+          var totalGenerated = 0;
+
+          function pickFromBank(cat, pol) {
+            var pool = (EVENT_BANK[cat] && EVENT_BANK[cat][pol]) ? EVENT_BANK[cat][pol] : EVENT_BANK.work.neu;
+            var candidates = [];
+            for (var i = 0; i < pool.length; i++) {
+              if (!usedTexts[pool[i]]) candidates.push(pool[i]);
+            }
+            if (!candidates.length) {
+              var fallbacks = ["pos", "neg", "neu"];
+              for (var f = 0; f < fallbacks.length; f++) {
+                var fp = EVENT_BANK[cat][fallbacks[f]];
+                for (var j = 0; j < fp.length; j++) {
+                  if (!usedTexts[fp[j]]) candidates.push(fp[j]);
+                }
+              }
+            }
+            if (!candidates.length) candidates = pool;
+            var text = candidates[Math.floor(rng() * candidates.length)];
+            usedTexts[text] = 1;
+            return text;
+          }
+
+          function pickDomainEvent() {
+            if (!analysis.domains.length) return null;
+            var pool = [];
+            for (var d = 0; d < analysis.domains.length; d++) {
+              var key = analysis.domains[d];
+              var arr = DOMAIN_EVENTS[key];
+              if (!arr) continue;
+              for (var i = 0; i < arr.length; i++) {
+                var id = key + ":" + i;
+                if (!usedDomainIdx[id] && !usedTexts[arr[i].text]) {
+                  pool.push({ id: id, item: arr[i] });
+                }
+              }
+            }
+            if (!pool.length) return null;
+            var chosen = pool[Math.floor(rng() * pool.length)];
+            usedDomainIdx[chosen.id] = 1;
+            usedTexts[chosen.item.text] = 1;
+            return chosen.item;
+          }
+
+          var periodOutputs = [];
+          var allEventsFlat = [];
+
+          for (var b = 0; b < buckets.length; b++) {
+            var bk = buckets[b];
+            var rec = records[b];
+            var desired;
+            if (unitMode === "week") {
+              desired = 1;
+            } else if (unitMode === "month") {
+              desired = (rec.severity === "major" || rec.severity === "moderate") && rng() < 0.65 ? 2 : 1;
+            } else {
+              if (buckets.length > 16) desired = rec.severity === "major" ? 3 : 2;
+              else desired = rec.severity === "major" ? 4 : (rec.severity === "moderate" ? 3 : 2);
+            }
+            if (totalGenerated + desired > totalEventsCap && buckets.length - b > 0) {
+              desired = Math.max(1, Math.floor((totalEventsCap - totalGenerated) / (buckets.length - b)));
+            }
+
+            var dates = sampleSortedDates(bk.startDate, bk.endDate, desired, rng);
+            var evs = [];
+            var lastCatInBucket = "";
+
+            for (var e = 0; e < dates.length; e++) {
+              var cat, pol, text;
+
+              // 희귀 충격 시 외부 변수 우선
+              if (e === 0 && rec.severity === "major" && rng() < 0.72) {
+                cat = "shock";
+                pol = rec.maxShock >= 0 ? "pos" : "neg";
+                text = pickFromBank("shock", pol);
+              } else if (kwUsedCount < MAX_KW_USES && rng() < (b === Math.floor(buckets.length * 0.35) ? 0.55 : 0.14)) {
+                var kw = analysis.keywords[kwUsedCount];
+                var kf = KEYWORD_FRAMES[Math.floor(rng() * KEYWORD_FRAMES.length)];
+                cat = kf.cat;
+                pol = kf.pol;
+                text = kf.make(kw);
+                kwUsedCount++;
+              } else if (analysis.domains.length > 0 && rng() < 0.30) {
+                var dev = pickDomainEvent();
+                if (dev) {
+                  cat = dev.cat;
+                  pol = dev.pol;
+                  text = dev.text;
+                } else {
+                  cat = axisToCat[rec.domAxis];
+                  pol = Math.abs(rec.deltas[rec.domAxis]) < 0.18 ? "neu" : (rec.domDir >= 0 ? "pos" : "neg");
+                  text = pickFromBank(cat, pol);
+                }
+              } else {
+                var pickAxis = e === 0 ? rec.domAxis : Math.floor(rng() * 4);
+                cat = axisToCat[pickAxis];
+                if (cat === lastCatInBucket && rng() < 0.75) {
+                  pickAxis = (pickAxis + 1 + Math.floor(rng() * 3)) % 4;
+                  cat = axisToCat[pickAxis];
+                }
+                if (rng() < 0.12) cat = "mix";
+                else if (rng() < 0.10) cat = "shock";
+
+                var dVal = rec.deltas[pickAxis];
+                pol = Math.abs(dVal) < 0.16 ? "neu" : (dVal > 0 ? "pos" : "neg");
+                if (rng() < 0.22) pol = "neu";
+                text = pickFromBank(cat, pol);
+              }
+
+              lastCatInBucket = cat;
+              var item = {
+                date: dates[e],
+                dateStr: formatDateKR(dates[e]),
+                cat: cat,
+                catLabel: CAT_META[cat].label,
+                catCls: CAT_META[cat].cls,
+                text: text
+              };
+              evs.push(item);
+              allEventsFlat.push(item);
+              totalGenerated++;
+            }
+
+            var mainCatLabel = CAT_META[rec.shockAxis >= 0 && rec.severity === "major" ? axisToCat[rec.shockAxis] : axisToCat[rec.domAxis]].label;
+            var ageStr = analysis.age !== null ? (analysis.age + bk.yearOffset) + "세" : "";
+
+            periodOutputs.push({
+              label: bk.label,
+              subLabel: bk.subLabel,
+              ageStr: ageStr,
+              isMajor: rec.severity === "major",
+              summary: buildPeriodSummary(rec, mainCatLabel),
+              events: evs
+            });
+          }
+
+          return {
+            periods: periodOutputs,
+            flatEvents: allEventsFlat,
+            totalEvents: allEventsFlat.length
+          };
+        }
+
+        function buildPlainTextCopy(data, worldMeta) {
+          var lines = [
+            "미래 사건 기록 시뮬레이터",
+            "기간: " + formatDateDot(app.today) + " → " + formatDateDot(app.targetDate),
+            "세계선: #" + worldMeta.chosenIndex.toLocaleString("ko-KR") + " / 1,000,000 (상위 " + (100 - worldMeta.percentile).toFixed(1) + "%)",
+            "총 사건 수: " + data.totalEvents + "건",
+            ""
+          ];
+          if (app.viewMode === "flat") {
+            for (var i = 0; i < data.flatEvents.length; i++) {
+              var ev = data.flatEvents[i];
+              if (app.filterCat !== "all" && ev.cat !== app.filterCat) continue;
+              lines.push(ev.dateStr + " — [" + ev.catLabel + "] " + ev.text);
+            }
+          } else {
+            for (var p = 0; p < data.periods.length; p++) {
+              var pr = data.periods[p];
+              var filtered = pr.events.filter(function (e) { return app.filterCat === "all" || e.cat === app.filterCat; });
+              if (!filtered.length) continue;
+              lines.push("[" + pr.label + (pr.ageStr ? " · " + pr.ageStr : "") + "] " + pr.summary);
+              for (var j = 0; j < filtered.length; j++) {
+                lines.push("  " + filtered[j].dateStr + " — [" + filtered[j].catLabel + "] " + filtered[j].text);
+              }
+              lines.push("");
+            }
+          }
+          return lines.join("\n").trim();
+        }
+
+        function createEventRowEl(ev) {
+          var li = document.createElement("li");
+          li.className = "event-row";
+
+          var d = document.createElement("span");
+          d.className = "ev-date";
+          d.textContent = ev.dateStr;
+
+          var tag = document.createElement("span");
+          tag.className = "ev-tag " + ev.catCls;
+          tag.textContent = ev.catLabel;
+
+          var txt = document.createElement("span");
+          txt.className = "ev-text";
+          txt.textContent = ev.text;
+
+          li.appendChild(d);
+          li.appendChild(tag);
+          li.appendChild(txt);
+          return li;
+        }
+
+        function renderResult() {
+          var data = app.lastLogData;
+          var wm = app.lastWorldMeta;
+          if (!data || !wm) return;
+
+          dom.resTitle.textContent = formatDateDot(app.today) + " → " + formatDateDot(app.targetDate) + " 사건 기록";
+          dom.resWorldline.textContent = "#" + wm.chosenIndex.toLocaleString("ko-KR") + " / 1,000,000";
+
+          var ageInfo = "";
+          if (app.lastAnalysis && app.lastAnalysis.age !== null) {
+            var endAge = app.lastAnalysis.age + (app.targetDate.getFullYear() - app.today.getFullYear());
+            ageInfo = "<span>나이 <strong>" + app.lastAnalysis.age + "세 → " + endAge + "세</strong></span>";
+          }
+          dom.resStatsLine.innerHTML =
+            "<span>총 기록 <strong>" + data.totalEvents + "건</strong></span>" +
+            "<span>전체 분포 위치 <strong>상위 " + (100 - wm.percentile).toFixed(1) + "%</strong></span>" +
+            "<span>주요 외부 충격 <strong>" + wm.shockCount + "회</strong></span>" +
+            ageInfo;
+
+          dom.btnViewGrouped.classList.toggle("active", app.viewMode === "grouped");
+          dom.btnViewFlat.classList.toggle("active", app.viewMode === "flat");
+          dom.groupUnitToggle.style.display = (app.viewMode === "grouped" && app.allowUnitToggle) ? "inline-flex" : "none";
+          dom.btnUnitYear.classList.toggle("active", app.unitMode === "year");
+          dom.btnUnitMonth.classList.toggle("active", app.unitMode === "month");
+
+          var body = dom.resultBody;
+          body.innerHTML = "";
+
+          if (app.viewMode === "flat") {
+            var ul = document.createElement("ul");
+            ul.className = "flat-list";
+            var count = 0;
+            for (var i = 0; i < data.flatEvents.length; i++) {
+              var ev = data.flatEvents[i];
+              if (app.filterCat !== "all" && ev.cat !== app.filterCat) continue;
+              ul.appendChild(createEventRowEl(ev));
+              count++;
+            }
+            if (count === 0) {
+              body.innerHTML = '<div class="empty-filter">선택한 영역에 해당하는 사건이 없습니다.</div>';
+            } else {
+              body.appendChild(ul);
+            }
+          } else {
+            var wrap = document.createElement("div");
+            wrap.className = "timeline";
+            var shownPeriods = 0;
+            for (var p = 0; p < data.periods.length; p++) {
+              var pr = data.periods[p];
+              var evs = pr.events.filter(function (e) { return app.filterCat === "all" || e.cat === app.filterCat; });
+              if (!evs.length) continue;
+
+              var block = document.createElement("section");
+              block.className = "period-block" + (pr.isMajor ? " is-major" : "");
+
+              var head = document.createElement("div");
+              head.className = "period-head";
+              var lbl = document.createElement("span");
+              lbl.className = "period-label";
+              lbl.textContent = pr.label;
+              head.appendChild(lbl);
+
+              var meta = document.createElement("span");
+              meta.className = "period-age";
+              meta.textContent = pr.subLabel + (pr.ageStr ? " · " + pr.ageStr : "");
+              head.appendChild(meta);
+              block.appendChild(head);
+
+              var sum = document.createElement("p");
+              sum.className = "period-summary";
+              sum.textContent = pr.summary;
+              block.appendChild(sum);
+
+              var list = document.createElement("ul");
+              list.className = "event-list";
+              for (var j = 0; j < evs.length; j++) {
+                list.appendChild(createEventRowEl(evs[j]));
+              }
+              block.appendChild(list);
+              wrap.appendChild(block);
+              shownPeriods++;
+            }
+            if (shownPeriods === 0) {
+              body.innerHTML = '<div class="empty-filter">선택한 영역에 해당하는 사건이 없습니다.</div>';
+            } else {
+              body.appendChild(wrap);
+            }
+          }
+
+          app.lastPlainCopy = buildPlainTextCopy(data, wm);
+        }
+
+        // ===== 실행 파이프라인 =====
+        function stopTimers() {
+          if (app.simTimer) { clearTimeout(app.simTimer); app.simTimer = null; }
+          if (app.waitInterval) { clearInterval(app.waitInterval); app.waitInterval = null; }
+        }
+
+        function startPipeline() {
+          var bio = dom.bioInput.value.trim();
+          if (!bio) {
+            dom.inputError.textContent = "자기소개를 한 줄 이상 입력해 주세요.";
+            dom.inputError.classList.add("show");
+            dom.bioInput.focus();
+            return;
+          }
+          dom.inputError.classList.remove("show");
+          stopTimers();
+
+          var runId = ++app.runId;
+          safeSetStorage(DRAFT_KEY, bio);
+
+          var analysis = analyzeBio(bio);
+          app.lastAnalysis = analysis;
+          app.filterCat = "all";
+          app.allowUnitToggle = app.totalMonths >= 13 && app.totalMonths <= 36;
+          app.unitMode = getDefaultUnitMode();
+
+          var fBtns = dom.filterRow.querySelectorAll(".filter-btn");
+          for (var i = 0; i < fBtns.length; i++) {
+            fBtns[i].classList.toggle("active", fBtns[i].getAttribute("data-cat") === "all");
+          }
+
+          var simSteps = Math.max(16, Math.min(40, Math.round(16 + Math.log10(Math.max(2, app.totalDays)) * 8)));
+          dom.simCount.textContent = "0";
+          dom.simProgress.style.width = "0%";
+          showScreen("sim");
+
+          runMonteCarlo1M(analysis.latent, simSteps, runId, function (done) {
+            dom.simCount.textContent = done.toLocaleString("ko-KR");
+            dom.simProgress.style.width = ((done / TOTAL_TRIALS) * 100).toFixed(1) + "%";
+          }).then(function (worldMeta) {
+            if (runId !== app.runId) return;
+            app.lastWorldMeta = worldMeta;
+            app.lastLogData = generateEventLog(analysis, worldMeta, app.unitMode);
+
+            function reveal() {
+              if (runId !== app.runId) return;
+              stopTimers();
+              renderResult();
+              dom.copyFeedback.classList.remove("show");
+              dom.resultStage.classList.remove("visible");
+              showScreen("result");
+              safeRaf(function () {
+                safeRaf(function () {
+                  dom.resultStage.classList.add("visible");
+                });
+              });
+            }
+
+            if (app.waitSec <= 0) {
+              reveal();
+              return;
+            }
+
+            var remaining = app.waitSec;
+            dom.waitMeta.textContent = "목표 " + formatDateKR(app.targetDate) + " · 세계선 #" + worldMeta.chosenIndex.toLocaleString("ko-KR") + " / 1,000,000";
+            dom.waitTimer.textContent = formatMMSS(remaining);
+            dom.btnSkipWait.onclick = reveal;
+            showScreen("wait");
+
+            app.waitInterval = setInterval(function () {
+              if (runId !== app.runId) { stopTimers(); return; }
+              remaining -= 1;
+              if (remaining <= 0) {
+                dom.waitTimer.textContent = "00:00";
+                reveal();
+              } else {
+                dom.waitTimer.textContent = formatMMSS(remaining);
+              }
+            }, 1000);
+          });
+        }
+
+        function copyText() {
+          var txt = app.lastPlainCopy;
+          if (!txt) return;
+          var done = function () {
+            dom.copyFeedback.textContent = "전체 사건 기록을 클립보드에 복사했습니다.";
+            dom.copyFeedback.classList.add("show");
+            setTimeout(function () { dom.copyFeedback.classList.remove("show"); }, 2200);
+          };
+          try {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+              navigator.clipboard.writeText(txt).then(done, function () { fallbackCopy(txt, done); });
+              return;
+            }
+          } catch (_) {}
+          fallbackCopy(txt, done);
+        }
+        function fallbackCopy(txt, onDone) {
+          try {
+            var ta = document.createElement("textarea");
+            ta.value = txt;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.focus();
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+            onDone();
+          } catch (_) {
+            dom.copyFeedback.textContent = "복사가 지원되지 않는 환경입니다.";
+            dom.copyFeedback.classList.add("show");
+          }
+        }
+
+        // ===== 이벤트 바인딩 =====
+        dom.bioInput.addEventListener("input", function () {
+          dom.bioCount.textContent = dom.bioInput.value.length + "자";
+        });
+
+        dom.horizonChips.addEventListener("click", function (e) {
+          var btn = e.target && e.target.closest ? e.target.closest(".chip-btn") : null;
+          if (!btn) return;
+          setHorizonFromDuration(btn.getAttribute("data-val"), btn.getAttribute("data-unit"), true);
+        });
+        dom.durationVal.addEventListener("input", function () {
+          setHorizonFromDuration(dom.durationVal.value, dom.durationUnit.value, false);
+        });
+        dom.durationUnit.addEventListener("change", function () {
+          setHorizonFromDuration(dom.durationVal.value, dom.durationUnit.value, false);
+        });
+        dom.targetDateInput.addEventListener("change", function () {
+          setHorizonFromDate(dom.targetDateInput.value);
+        });
+
+        dom.waitChips.addEventListener("click", function (e) {
+          var btn = e.target && e.target.closest ? e.target.closest(".chip-btn") : null;
+          if (!btn) return;
+          app.waitSec = Number(btn.getAttribute("data-sec")) || 0;
+          var all = dom.waitChips.querySelectorAll(".chip-btn");
+          for (var i = 0; i < all.length; i++) all[i].classList.remove("active");
+          btn.classList.add("active");
+        });
+
+        dom.btnStart.addEventListener("click", startPipeline);
+        dom.btnRerun.addEventListener("click", startPipeline);
+        dom.btnCopy.addEventListener("click", copyText);
+        dom.btnHome.addEventListener("click", function () {
+          app.runId++;
+          stopTimers();
+          dom.resultStage.classList.remove("visible");
+          showScreen("input");
+        });
+
+        dom.btnViewGrouped.addEventListener("click", function () {
+          app.viewMode = "grouped";
+          renderResult();
+        });
+        dom.btnViewFlat.addEventListener("click", function () {
+          app.viewMode = "flat";
+          renderResult();
+        });
+        dom.btnUnitYear.addEventListener("click", function () {
+          if (app.unitMode === "year") return;
+          app.unitMode = "year";
+          app.lastLogData = generateEventLog(app.lastAnalysis, app.lastWorldMeta, "year");
+          renderResult();
+        });
+        dom.btnUnitMonth.addEventListener("click", function () {
+          if (app.unitMode === "month") return;
+          app.unitMode = "month";
+          app.lastLogData = generateEventLog(app.lastAnalysis, app.lastWorldMeta, "month");
+          renderResult();
+        });
+
+        dom.filterRow.addEventListener("click", function (e) {
+          var btn = e.target && e.target.closest ? e.target.closest(".filter-btn") : null;
+          if (!btn) return;
+          app.filterCat = btn.getAttribute("data-cat") || "all";
+          var all = dom.filterRow.querySelectorAll(".filter-btn");
+          for (var i = 0; i < all.length; i++) all[i].classList.remove("active");
+          btn.classList.add("active");
+          renderResult();
+        });
+
+        // 초기화
+        var initToday = startOfDay(new Date());
+        dom.targetDateInput.min = toDateISO(addDays(initToday, 1));
+        dom.targetDateInput.max = toDateISO(new Date(initToday.getFullYear() + 30, initToday.getMonth(), daysInMonth(initToday.getFullYear() + 30, initToday.getMonth())));
+        setHorizonFromDuration(5, "year", true);
+
+        var savedBio = safeGetStorage(DRAFT_KEY);
+        if (savedBio) {
+          dom.bioInput.value = savedBio;
+          dom.bioCount.textContent = savedBio.length + "자";
+        }
+      } catch (err) {
+        showFatal(err);
+      }
+    })();
+  </script>
+</body>
+</html>
