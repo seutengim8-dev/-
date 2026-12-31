@@ -1,0 +1,1742 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>평행 미래 시뮬레이터</title>
+  <style>
+    :root {
+      --bg: #0a0a0c;
+      --surface: #121216;
+      --surface-soft: #17171c;
+      --border: #26262c;
+      --border-strong: #363640;
+      --ink: #eceae4;
+      --muted: #8e8c86;
+      --dim: #5e5c57;
+      --accent: #c8b48a;
+      --accent-soft: rgba(200, 180, 138, 0.12);
+      --accent-border: rgba(200, 180, 138, 0.34);
+      --danger: #e29d9d;
+      --danger-bg: rgba(180, 72, 72, 0.10);
+      --danger-border: rgba(226, 157, 157, 0.28);
+      --sans: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, sans-serif;
+      --serif: 'Noto Serif KR', 'AppleMyungjo', 'Batang', 'UnBatang', Georgia, serif;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100vh;
+      background-color: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      line-height: 1.6;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      background-image:
+        radial-gradient(circle at 50% -10%, rgba(200, 180, 138, 0.06), transparent 46%),
+        radial-gradient(circle at 85% 110%, rgba(120, 120, 140, 0.04), transparent 40%);
+    }
+
+    /* 전역 안전 오류 배너 */
+    #fatal-banner {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: rgba(10, 10, 12, 0.96);
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    #fatal-banner.show {
+      display: flex;
+    }
+    .fatal-box {
+      max-width: 460px;
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--danger-border);
+      border-radius: 16px;
+      padding: 24px;
+    }
+    .fatal-box h2 {
+      margin: 0 0 8px;
+      font-size: 16px;
+      color: var(--danger);
+      font-weight: 600;
+    }
+    .fatal-box p {
+      margin: 0 0 16px;
+      font-size: 13px;
+      color: var(--muted);
+      word-break: break-word;
+    }
+
+    main.shell {
+      flex: 1;
+      width: 100%;
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 36px 20px 56px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    /* 핵심: 1단계는 JS 실행 전에도 즉시 보이도록 기본 노출 */
+    #step-input {
+      display: block;
+      opacity: 1;
+      width: 100%;
+      max-width: 640px;
+      margin: 0 auto;
+    }
+
+    #step-sim,
+    #step-wait,
+    #step-result {
+      display: none;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .intro-header {
+      margin-bottom: 24px;
+      text-align: left;
+    }
+    .app-title {
+      margin: 0 0 6px;
+      font-size: 26px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      color: var(--ink);
+    }
+    .app-subtitle {
+      margin: 0;
+      font-size: 13px;
+      color: var(--muted);
+      letter-spacing: -0.005em;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 28px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
+    }
+
+    .field {
+      margin-bottom: 24px;
+    }
+    .field:last-of-type {
+      margin-bottom: 26px;
+    }
+
+    .label-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 9px;
+      flex-wrap: wrap;
+    }
+    .field-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .field-meta {
+      font-size: 12px;
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+    }
+    .field-hint {
+      font-size: 12px;
+      color: var(--dim);
+    }
+
+    textarea,
+    input[type="number"],
+    input[type="date"],
+    select {
+      width: 100%;
+      background: var(--bg);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      font-family: inherit;
+      font-size: 14px;
+      padding: 11px 13px;
+      outline: none;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+    textarea:focus,
+    input[type="number"]:focus,
+    input[type="date"]:focus,
+    select:focus {
+      border-color: var(--accent-border);
+      box-shadow: 0 0 0 3px rgba(200, 180, 138, 0.08);
+    }
+    textarea::placeholder,
+    input::placeholder {
+      color: var(--dim);
+    }
+    input[type="date"] {
+      color-scheme: dark;
+    }
+
+    #bio-input {
+      min-height: 152px;
+      resize: vertical;
+      line-height: 1.72;
+    }
+
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-bottom: 10px;
+    }
+    .chip-btn {
+      background: var(--bg);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 12.5px;
+      padding: 6px 13px;
+      min-height: 34px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+    .chip-btn:hover {
+      color: var(--ink);
+      border-color: var(--border-strong);
+      background: var(--surface-soft);
+    }
+    .chip-btn.active {
+      color: var(--accent);
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      font-weight: 600;
+    }
+
+    .horizon-controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
+    }
+    .duration-pair {
+      display: grid;
+      grid-template-columns: 1fr 0.9fr;
+      gap: 8px;
+    }
+    .wait-custom-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      max-width: 190px;
+    }
+    .wait-custom-row span {
+      font-size: 12.5px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .inline-error {
+      display: none;
+      margin: -8px 0 16px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--danger-bg);
+      border: 1px solid var(--danger-border);
+      color: var(--danger);
+      font-size: 12.5px;
+    }
+    .inline-error.show {
+      display: block;
+    }
+
+    .primary-btn {
+      width: 100%;
+      min-height: 50px;
+      border: 1px solid var(--accent-border);
+      border-radius: 12px;
+      background: var(--accent);
+      color: #0e0d0a;
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      cursor: pointer;
+      transition: opacity 0.15s ease, transform 0.08s ease;
+    }
+    .primary-btn:hover {
+      opacity: 0.92;
+    }
+    .primary-btn:active {
+      transform: translateY(1px);
+    }
+
+    /* 3단계: 100만 회 수치 시뮬레이션 */
+    #step-sim {
+      max-width: 520px;
+      text-align: center;
+      padding: 40px 0;
+    }
+    .sim-caption {
+      margin: 0 0 16px;
+      font-size: 14px;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+    }
+    .sim-number {
+      margin: 0 0 22px;
+      font-size: 32px;
+      font-weight: 400;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+    .sim-number small {
+      font-size: 14px;
+      color: var(--dim);
+      font-weight: 400;
+    }
+    .progress-track {
+      width: 100%;
+      max-width: 360px;
+      height: 2px;
+      margin: 0 auto;
+      background: var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      width: 0%;
+      height: 100%;
+      background: var(--accent);
+      transition: width 0.06s linear;
+    }
+
+    /* 4단계: 대기 화면 */
+    #step-wait {
+      max-width: 520px;
+      text-align: center;
+      padding: 48px 0;
+    }
+    .breath-wrap {
+      display: flex;
+      justify-content: center;
+      margin-bottom: 28px;
+    }
+    .breath-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 24px rgba(200, 180, 138, 0.45);
+      animation: breathe 3.2s ease-in-out infinite;
+    }
+    @keyframes breathe {
+      0%, 100% { transform: scale(0.78); opacity: 0.38; }
+      50% { transform: scale(1.28); opacity: 0.96; }
+    }
+    .wait-heading {
+      margin: 0 0 8px;
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--ink);
+      letter-spacing: -0.01em;
+    }
+    .wait-sub {
+      margin: 0 0 30px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .wait-timer {
+      margin: 0 0 42px;
+      font-size: 42px;
+      font-weight: 300;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      line-height: 1.1;
+    }
+    .quiet-link {
+      background: transparent;
+      border: none;
+      padding: 8px 12px;
+      font-family: var(--sans);
+      font-size: 12.5px;
+      color: var(--dim);
+      cursor: pointer;
+      transition: color 0.16s ease;
+    }
+    .quiet-link:hover {
+      color: var(--muted);
+    }
+
+    /* 5단계: 순수 미래 결과 텍스트 */
+    #step-result {
+      max-width: 680px;
+      padding: 40px 0 24px;
+    }
+    .prose-stage {
+      opacity: 0;
+      transform: translateY(10px);
+      transition: opacity 0.9s ease, transform 0.9s ease;
+    }
+    .prose-stage.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    #future-prose {
+      margin: 0;
+      font-family: var(--serif);
+      font-size: 18px;
+      line-height: 1.98;
+      color: var(--ink);
+      letter-spacing: 0.004em;
+      word-break: keep-all;
+    }
+    #future-prose p {
+      margin: 0 0 1.45em;
+    }
+    #future-prose p:last-child {
+      margin-bottom: 0;
+    }
+
+    .result-controls {
+      margin-top: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 26px;
+      flex-wrap: wrap;
+    }
+    .copy-feedback {
+      margin-top: 10px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--accent);
+      min-height: 18px;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+    .copy-feedback.show {
+      opacity: 1;
+    }
+
+    @media (max-width: 600px) {
+      main.shell { padding: 26px 16px 44px; }
+      .card { padding: 22px 18px; border-radius: 16px; }
+      .app-title { font-size: 22px; }
+      .horizon-controls { grid-template-columns: 1fr; }
+      #future-prose { font-size: 16.5px; line-height: 1.92; }
+      .wait-timer { font-size: 36px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="fatal-banner" role="alert">
+    <div class="fatal-box">
+      <h2>실행 중 오류가 발생했습니다</h2>
+      <p id="fatal-msg">예기치 못한 오류가 발생했습니다.</p>
+      <button type="button" class="primary-btn" style="min-height:42px;font-size:13.5px;" onclick="location.reload()">다시 열기</button>
+    </div>
+  </div>
+
+  <main class="shell">
+    <!-- 1단계: 자기소개 입력 및 시점/대기 설정 (JS 없이도 즉시 표시) -->
+    <section id="step-input" aria-label="자기소개 및 목표 시점 설정">
+      <header class="intro-header">
+        <h1 class="app-title">평행 미래 시뮬레이터</h1>
+        <p class="app-subtitle">100만 회 수치 시뮬레이션 · API 키 없이 오프라인 실행</p>
+      </header>
+
+      <div class="card">
+        <div class="field">
+          <div class="label-row">
+            <label class="field-label" for="bio-input">자기소개</label>
+            <span class="field-hint">성격, 일, 습관, 고민, 목표, 사소한 버릇까지 자유롭게</span>
+          </div>
+          <textarea
+            id="bio-input"
+            placeholder="예: 29살 직장인입니다. 일은 나쁘지 않은데 저녁마다 자꾸 멍해져요. 올해 안에 작은 작업을 하나 시작해 보고 싶고, 주말마다 동네를 오래 걷습니다. 가끔 인간관계가 피곤해 연락을 미루곤 합니다."
+          ></textarea>
+        </div>
+
+        <div class="field">
+          <div class="label-row">
+            <span class="field-label">목표 시점</span>
+            <span id="target-date-label" class="field-meta">목표 시점: 계산 중</span>
+          </div>
+          <div class="chip-row" id="horizon-chips">
+            <button type="button" class="chip-btn" data-val="3" data-unit="month">3개월 후</button>
+            <button type="button" class="chip-btn" data-val="6" data-unit="month">6개월 후</button>
+            <button type="button" class="chip-btn" data-val="1" data-unit="year">1년 후</button>
+            <button type="button" class="chip-btn active" data-val="3" data-unit="year">3년 후</button>
+            <button type="button" class="chip-btn" data-val="5" data-unit="year">5년 후</button>
+            <button type="button" class="chip-btn" data-val="10" data-unit="year">10년 후</button>
+            <button type="button" class="chip-btn" data-val="20" data-unit="year">20년 후</button>
+          </div>
+          <div class="horizon-controls">
+            <div class="duration-pair">
+              <input id="duration-val" type="number" min="1" max="100" value="3" aria-label="기간 숫자" />
+              <select id="duration-unit" aria-label="기간 단위">
+                <option value="day">일</option>
+                <option value="month">개월</option>
+                <option value="year" selected>년</option>
+              </select>
+            </div>
+            <input id="target-date-input" type="date" aria-label="목표 날짜 선택" />
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="label-row">
+            <span class="field-label">결과 공개까지 대기</span>
+            <span class="field-hint">추첨된 세계선을 정리하며 기다리는 시간</span>
+          </div>
+          <div class="chip-row" id="wait-chips">
+            <button type="button" class="chip-btn" data-sec="3">3초</button>
+            <button type="button" class="chip-btn active" data-sec="10">10초</button>
+            <button type="button" class="chip-btn" data-sec="30">30초</button>
+            <button type="button" class="chip-btn" data-sec="60">1분</button>
+            <button type="button" class="chip-btn" data-sec="180">3분</button>
+          </div>
+          <div class="wait-custom-row">
+            <input id="wait-custom-sec" type="number" min="0" max="600" value="10" aria-label="대기 시간 초" />
+            <span>초</span>
+          </div>
+        </div>
+
+        <div id="input-error" class="inline-error" role="alert"></div>
+
+        <button type="button" id="btn-start" class="primary-btn">100만 회 시뮬레이션 시작</button>
+      </div>
+    </section>
+
+    <!-- 3단계: 1,000,000회 수치 시뮬레이션 -->
+    <section id="step-sim" aria-live="polite">
+      <p class="sim-caption">평행 세계선 계산 중</p>
+      <div class="sim-number"><span id="sim-count">0</span> <small>/ 1,000,000</small></div>
+      <div class="progress-track">
+        <div id="sim-progress" class="progress-fill"></div>
+      </div>
+    </section>
+
+    <!-- 4단계: 목표 시점 도달 대기 -->
+    <section id="step-wait" aria-live="polite">
+      <div class="breath-wrap">
+        <div class="breath-dot" aria-hidden="true"></div>
+      </div>
+      <p id="wait-heading" class="wait-heading"></p>
+      <p class="wait-sub">1,000,000개 세계선 중 1개 추첨 완료</p>
+      <div id="wait-timer" class="wait-timer">00:10</div>
+      <button type="button" id="btn-skip-wait" class="quiet-link">바로 결과 보기</button>
+    </section>
+
+    <!-- 5단계: 순수 미래 결과 텍스트 -->
+    <section id="step-result" aria-label="미래 결과">
+      <div id="prose-stage" class="prose-stage">
+        <article id="future-prose"></article>
+        <div class="result-controls">
+          <button type="button" id="btn-rerun" class="quiet-link">다시 돌리기</button>
+          <button type="button" id="btn-copy" class="quiet-link">복사</button>
+          <button type="button" id="btn-home" class="quiet-link">처음으로</button>
+        </div>
+        <div id="copy-feedback" class="copy-feedback" aria-live="polite"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      function showFatal(err) {
+        try {
+          var b = document.getElementById("fatal-banner");
+          var m = document.getElementById("fatal-msg");
+          if (m) m.textContent = String((err && err.message) ? err.message : (err || "알 수 없는 오류"));
+          if (b) b.classList.add("show");
+        } catch (_) {}
+      }
+
+      window.onerror = function (msg, _src, line) {
+        showFatal(String(msg || "스크립트 오류") + (line ? " (" + line + "행)" : ""));
+        return false;
+      };
+
+      try {
+        var TOTAL_TRIALS = 1000000;
+        var DRAFT_KEY = "offline_parallel_future_draft_v1";
+
+        var app = {
+          runId: 0,
+          waitInterval: null,
+          lastVoice: "",
+          lastProsePlain: "",
+          today: new Date(),
+          targetDate: new Date(),
+          totalDays: 1095,
+          horizonText: "3년 후",
+          waitSec: 10,
+          bio: ""
+        };
+
+        function $(id) {
+          return document.getElementById(id);
+        }
+
+        var dom = {
+          stepInput: $("step-input"),
+          stepSim: $("step-sim"),
+          stepWait: $("step-wait"),
+          stepResult: $("step-result"),
+          bioInput: $("bio-input"),
+          targetDateLabel: $("target-date-label"),
+          horizonChips: $("horizon-chips"),
+          durationVal: $("duration-val"),
+          durationUnit: $("duration-unit"),
+          targetDateInput: $("target-date-input"),
+          waitChips: $("wait-chips"),
+          waitCustomSec: $("wait-custom-sec"),
+          inputError: $("input-error"),
+          btnStart: $("btn-start"),
+          simCount: $("sim-count"),
+          simProgress: $("sim-progress"),
+          waitHeading: $("wait-heading"),
+          waitTimer: $("wait-timer"),
+          btnSkipWait: $("btn-skip-wait"),
+          proseStage: $("prose-stage"),
+          futureProse: $("future-prose"),
+          btnRerun: $("btn-rerun"),
+          btnCopy: $("btn-copy"),
+          btnHome: $("btn-home"),
+          copyFeedback: $("copy-feedback")
+        };
+
+        // ---- 안전한 브라우저 API 래퍼 ----
+        function safeGetStorage(key) {
+          try {
+            return window.localStorage ? (window.localStorage.getItem(key) || "") : "";
+          } catch (_) {
+            return "";
+          }
+        }
+
+        function safeSetStorage(key, val) {
+          try {
+            if (window.localStorage) window.localStorage.setItem(key, val);
+          } catch (_) {}
+        }
+
+        function safeRaf(fn) {
+          try {
+            if (typeof window.requestAnimationFrame === "function") {
+              window.requestAnimationFrame(fn);
+              return;
+            }
+          } catch (_) {}
+          setTimeout(fn, 16);
+        }
+
+        function secureRandUint32() {
+          try {
+            if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+              var buf = new Uint32Array(1);
+              window.crypto.getRandomValues(buf);
+              return buf[0] >>> 0;
+            }
+          } catch (_) {}
+          return Math.floor(Math.random() * 4294967296) >>> 0;
+        }
+
+        function secureRandInt(maxExclusive) {
+          if (maxExclusive <= 1) return 0;
+          var limit = Math.floor(0xffffffff / maxExclusive) * maxExclusive;
+          var r = secureRandUint32();
+          var guard = 0;
+          while (r >= limit && guard < 16) {
+            r = secureRandUint32();
+            guard++;
+          }
+          return r % maxExclusive;
+        }
+
+        function secureHex(len) {
+          var chars = "0123456789abcdef";
+          var out = "";
+          for (var i = 0; i < len; i++) {
+            out += chars.charAt(secureRandInt(16));
+          }
+          return out;
+        }
+
+        function makeRng(seed) {
+          var a = (seed >>> 0) || 0x9e3779b9;
+          return function () {
+            a = (a + 0x6d2b79f5) | 0;
+            var t = Math.imul(a ^ (a >>> 15), 1 | a);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+          };
+        }
+
+        function pick(arr, rng) {
+          if (!arr || !arr.length) return "";
+          return arr[Math.floor(rng() * arr.length) % arr.length];
+        }
+
+        function shuffle(arr, rng) {
+          var copy = arr.slice();
+          for (var i = copy.length - 1; i > 0; i--) {
+            var j = Math.floor(rng() * (i + 1));
+            var tmp = copy[i];
+            copy[i] = copy[j];
+            copy[j] = tmp;
+          }
+          return copy;
+        }
+
+        function clamp(v, lo, hi) {
+          if (typeof v !== "number" || !isFinite(v)) return lo;
+          return v < lo ? lo : (v > hi ? hi : v);
+        }
+
+        // ---- 날짜 계산 유틸 ----
+        function startOfDay(d) {
+          return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        }
+
+        function addDuration(base, val, unit) {
+          var d = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+          if (unit === "day") d.setDate(d.getDate() + val);
+          else if (unit === "month") d.setMonth(d.getMonth() + val);
+          else d.setFullYear(d.getFullYear() + val);
+          return d;
+        }
+
+        function formatDateKR(d) {
+          return d.getFullYear() + "년 " + (d.getMonth() + 1) + "월 " + d.getDate() + "일";
+        }
+
+        function toDateISO(d) {
+          var m = String(d.getMonth() + 1).padStart(2, "0");
+          var day = String(d.getDate()).padStart(2, "0");
+          return d.getFullYear() + "-" + m + "-" + day;
+        }
+
+        function seasonOfMonth(month1to12) {
+          if (month1to12 >= 3 && month1to12 <= 5) return "봄";
+          if (month1to12 >= 6 && month1to12 <= 8) return "여름";
+          if (month1to12 >= 9 && month1to12 <= 11) return "가을";
+          return "겨울";
+        }
+
+        function seasonAdj(month1to12) {
+          if (month1to12 >= 3 && month1to12 <= 5) return "spring";
+          if (month1to12 >= 6 && month1to12 <= 8) return "summer";
+          if (month1to12 >= 9 && month1to12 <= 11) return "autumn";
+          return "winter";
+        }
+
+        function formatMMSS(sec) {
+          var s = Math.max(0, Math.floor(sec));
+          var mm = String(Math.floor(s / 60)).padStart(2, "0");
+          var ss = String(s % 60).padStart(2, "0");
+          return mm + ":" + ss;
+        }
+
+        function setHorizonFromDuration(val, unit, syncChip) {
+          var safeVal = Math.max(1, Math.min(100, Math.round(Number(val) || 1)));
+          var today = startOfDay(new Date());
+          var target = addDuration(today, safeVal, unit);
+          app.today = today;
+          app.targetDate = target;
+          app.totalDays = Math.max(1, Math.round((target.getTime() - today.getTime()) / 86400000));
+          app.horizonText = unit === "day" ? (safeVal + "일 후") : (unit === "month" ? (safeVal + "개월 후") : (safeVal + "년 후"));
+
+          if (dom.durationVal) dom.durationVal.value = String(safeVal);
+          if (dom.durationUnit) dom.durationUnit.value = unit;
+          if (dom.targetDateInput) dom.targetDateInput.value = toDateISO(target);
+          if (dom.targetDateLabel) dom.targetDateLabel.textContent = "목표 시점: " + formatDateKR(target);
+
+          if (dom.horizonChips) {
+            var btns = dom.horizonChips.querySelectorAll(".chip-btn");
+            for (var i = 0; i < btns.length; i++) {
+              var b = btns[i];
+              var match = syncChip && Number(b.getAttribute("data-val")) === safeVal && b.getAttribute("data-unit") === unit;
+              b.classList.toggle("active", match);
+            }
+          }
+        }
+
+        function setHorizonFromDate(dateStr) {
+          if (!dateStr) return;
+          var parts = dateStr.split("-");
+          if (parts.length !== 3) return;
+          var target = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+          var today = startOfDay(new Date());
+          var days = Math.round((target.getTime() - today.getTime()) / 86400000);
+          if (days < 1) {
+            target = addDuration(today, 1, "day");
+            days = 1;
+          }
+          app.today = today;
+          app.targetDate = target;
+          app.totalDays = days;
+          if (days >= 365) {
+            app.horizonText = "약 " + (days / 365).toFixed(1).replace(/\.0$/, "") + "년 후";
+          } else if (days >= 30) {
+            app.horizonText = "약 " + Math.round(days / 30) + "개월 후";
+          } else {
+            app.horizonText = days + "일 후";
+          }
+          if (dom.targetDateInput) dom.targetDateInput.value = toDateISO(target);
+          if (dom.targetDateLabel) dom.targetDateLabel.textContent = "목표 시점: " + formatDateKR(target);
+          if (dom.horizonChips) {
+            var btns = dom.horizonChips.querySelectorAll(".chip-btn");
+            for (var i = 0; i < btns.length; i++) btns[i].classList.remove("active");
+          }
+        }
+
+        function showScreen(name) {
+          if (dom.stepInput) dom.stepInput.style.display = name === "input" ? "block" : "none";
+          if (dom.stepSim) dom.stepSim.style.display = name === "sim" ? "block" : "none";
+          if (dom.stepWait) dom.stepWait.style.display = name === "wait" ? "block" : "none";
+          if (dom.stepResult) dom.stepResult.style.display = name === "result" ? "block" : "none";
+        }
+
+        // ---- 정확한 한국어 조사 엔진 ----
+        function isHangulChar(code) {
+          return code >= 0xAC00 && code <= 0xD7A3;
+        }
+
+        function lastEffectiveChar(word) {
+          var s = String(word || "").trim().replace(/[\s"'’”)\]}.,!?;:~…·]+$/g, "");
+          if (!s) return "";
+          return s.charAt(s.length - 1);
+        }
+
+        function isKoreanPronounceable(word) {
+          var ch = lastEffectiveChar(word);
+          if (!ch) return false;
+          var code = ch.charCodeAt(0);
+          return isHangulChar(code) || (code >= 48 && code <= 57);
+        }
+
+        function hasBatchim(word) {
+          var ch = lastEffectiveChar(word);
+          if (!ch) return false;
+          var code = ch.charCodeAt(0);
+          if (isHangulChar(code)) {
+            return ((code - 0xAC00) % 28) !== 0;
+          }
+          if (code >= 48 && code <= 57) {
+            return "013678".indexOf(ch) !== -1;
+          }
+          return false;
+        }
+
+        function isRieul(word) {
+          var ch = lastEffectiveChar(word);
+          if (!ch) return false;
+          var code = ch.charCodeAt(0);
+          if (isHangulChar(code)) {
+            return ((code - 0xAC00) % 28) === 8;
+          }
+          if (code >= 48 && code <= 57) {
+            return "178".indexOf(ch) !== -1;
+          }
+          return false;
+        }
+
+        function safeWord(w) {
+          return String(w || "").trim();
+        }
+
+        function eunNeun(w) {
+          w = safeWord(w);
+          if (!w) return "";
+          if (!isKoreanPronounceable(w)) return w + "라는 말은";
+          return w + (hasBatchim(w) ? "은" : "는");
+        }
+
+        function iGa(w) {
+          w = safeWord(w);
+          if (!w) return "";
+          if (!isKoreanPronounceable(w)) return w + "라는 말이";
+          return w + (hasBatchim(w) ? "이" : "가");
+        }
+
+        function eulReul(w) {
+          w = safeWord(w);
+          if (!w) return "";
+          if (!isKoreanPronounceable(w)) return w + "라는 말을";
+          return w + (hasBatchim(w) ? "을" : "를");
+        }
+
+        function gwaWa(w) {
+          w = safeWord(w);
+          if (!w) return "";
+          if (!isKoreanPronounceable(w)) return w + "와";
+          return w + (hasBatchim(w) ? "과" : "와");
+        }
+
+        function euRo(w) {
+          w = safeWord(w);
+          if (!w) return "";
+          if (!isKoreanPronounceable(w)) return w + " 쪽으로";
+          if (!hasBatchim(w) || isRieul(w)) return w + "로";
+          return w + "으로";
+        }
+
+        function iRa(w) {
+          w = safeWord(w);
+          if (!w) return "";
+          if (!isKoreanPronounceable(w)) return w + "라";
+          return w + (hasBatchim(w) ? "이라" : "라");
+        }
+
+        function ran(w) {
+          w = safeWord(w);
+          if (!w) return "";
+          if (!isKoreanPronounceable(w)) return w + "란";
+          return w + (hasBatchim(w) ? "이란" : "란");
+        }
+
+        // ---- 2단계: 로컬 한국어 자기소개 분석 → 잠재 수치 & 앵커 추출 ----
+        var STOPWORDS = {
+          "나는": 1, "내가": 1, "나를": 1, "나의": 1, "저의": 1, "제가": 1, "저는": 1, "우리": 1, "우리는": 1,
+          "지금": 1, "요즘": 1, "최근": 1, "항상": 1, "가끔": 1, "자주": 1, "매우": 1, "정말": 1, "너무": 1,
+          "조금": 1, "약간": 1, "많이": 1, "계속": 1, "그냥": 1, "아직": 1, "다시": 1, "바로": 1, "진짜": 1,
+          "완전": 1, "거의": 1, "전혀": 1, "먼저": 1, "아마": 1, "혹시": 1, "결국": 1, "그래도": 1, "그런데": 1,
+          "하지만": 1, "그리고": 1, "그래서": 1, "앞으로": 1, "올해": 1, "내년": 1, "오늘": 1, "내일": 1,
+          "어제": 1, "있는": 1, "없는": 1, "하는": 1, "되는": 1, "했다": 1, "된다": 1, "있다": 1, "없다": 1,
+          "같다": 1, "같아요": 1, "있어요": 1, "없어요": 1, "해요": 1, "돼요": 1, "입니다": 1, "습니다": 1,
+          "때문": 1, "정도": 1, "생각": 1, "사람": 1, "시간": 1, "부분": 1, "미래": 1, "인생": 1, "상황": 1,
+          "느낌": 1, "마음": 1, "것": 1, "거": 1, "수": 1, "일": 1, "때": 1, "중": 1, "속": 1, "쪽": 1,
+          "년": 1, "개월": 1, "살": 1, "세": 1, "월": 1, "주": 1, "하루": 1, "자신": 1, "스스로": 1,
+          "아무거나": 1, "아무": 1, "무엇": 1, "어떤": 1, "이런": 1, "그런": 1, "저런": 1, "여기": 1, "거기": 1,
+          "매번": 1, "점점": 1, "차라리": 1, "오히려": 1, "일단은": 1, "일단": 1, "솔직히": 1, "사실": 1,
+          "이것": 1, "그것": 1, "저것": 1, "저를": 1, "나한테": 1, "저한테": 1, "나름": 1, "하나": 1, "둘": 1
+        };
+
+        var PARTICLE_SUFFIXES = [
+          "에서는", "에서도", "에게는", "에게도", "으로도", "으로는", "이라도", "까지는", "부터는",
+          "에서", "에게", "으로", "처럼", "보다", "부터", "까지", "라도", "이나", "하고",
+          "은", "는", "이", "가", "을", "를", "에", "의", "로", "과", "와", "도", "만", "나", "께", "랑"
+        ];
+
+        var VERB_ENDINGS_RE = /(하고|하며|해서|해도|하는|하다|했다|한다|해요|할까|싶고|싶다|싶어|싶은|싶어요|되다|되는|되고|됐다|된다|돼요|이다|이고|이며|이라|입니다|습니다|ㅂ니다|어요|아요|네요|군요|지만|는데|면서|려고|도록|겠다|겠어|않고|않다|않아|않는|못하|없고|없다|없어|없는|있고|있다|있어|있는|좋아|좋고|좋다|힘들|힘든|힘드)$/;
+
+        function stripParticle(raw) {
+          var t = String(raw || "").replace(/^[^가-힣a-zA-Z0-9]+|[^가-힣a-zA-Z0-9]+$/g, "");
+          if (t.length < 2) return "";
+          if (STOPWORDS[t]) return "";
+          for (var i = 0; i < PARTICLE_SUFFIXES.length; i++) {
+            var suf = PARTICLE_SUFFIXES[i];
+            if (t.length > suf.length + 1 && t.slice(-suf.length) === suf) {
+              t = t.slice(0, -suf.length);
+              break;
+            }
+          }
+          if (t.length < 2 || t.length > 8) return "";
+          if (STOPWORDS[t]) return "";
+          if (/^\d+$/.test(t)) return "";
+          if (/^\d+(살|세|년|개월|월|일|주|시간|분|초|원|만|억)$/.test(t)) return "";
+          if (VERB_ENDINGS_RE.test(t)) return "";
+          return t;
+        }
+
+        function extractTokensFromClause(clause) {
+          var parts = String(clause || "").split(/\s+/);
+          var out = [];
+          var seen = {};
+          for (var i = 0; i < parts.length; i++) {
+            var tok = stripParticle(parts[i]);
+            if (tok && !seen[tok]) {
+              seen[tok] = 1;
+              out.push(tok);
+            }
+          }
+          return out;
+        }
+
+        function countMatches(text, regex) {
+          var m = text.match(regex);
+          return m ? m.length : 0;
+        }
+
+        function textHashSeed(str) {
+          var h = 2166136261 >>> 0;
+          for (var i = 0; i < str.length; i++) {
+            h ^= str.charCodeAt(i);
+            h = Math.imul(h, 16777619) >>> 0;
+          }
+          return h >>> 0;
+        }
+
+        function analyzeBio(bio) {
+          var raw = String(bio || "").trim();
+          var clauses = raw
+            .split(/(?:[.!?\n,;]+|(?:\s+(?:그런데|하지만|그래도|요즘|앞으로|결국|그리고|그래서)\s+))/)
+            .map(function (c) { return c.trim(); })
+            .filter(function (c) { return c.length >= 2; });
+
+          var anchors = {
+            desires: [],
+            frictions: [],
+            negations: [],
+            routines: [],
+            general: [],
+            age: null
+          };
+
+          var ageMatch = raw.match(/(\d{1,2})\s*(?:세|살)/);
+          if (ageMatch) {
+            var parsedAge = Number(ageMatch[1]);
+            if (parsedAge >= 12 && parsedAge <= 95) anchors.age = parsedAge;
+          }
+
+          var globalSeen = {};
+          function pushUnique(bucket, list, maxLen) {
+            for (var i = 0; i < list.length; i++) {
+              var w = list[i];
+              if (!w || globalSeen[w]) continue;
+              if (bucket.length < maxLen) {
+                globalSeen[w] = 1;
+                bucket.push(w);
+              }
+            }
+          }
+
+          for (var c = 0; c < clauses.length; c++) {
+            var cl = clauses[c];
+            var toks = extractTokensFromClause(cl);
+            if (!toks.length) continue;
+
+            if (/(싶|목표|계획|꿈|준비|도전|바라|예정|시작|만들)/.test(cl)) {
+              pushUnique(anchors.desires, toks, 6);
+            } else if (/(고민|걱정|불안|힘들|지치|막막|두렵|어렵|스트레스|부족|답답|피곤|야근|빚|대출|후회)/.test(cl)) {
+              pushUnique(anchors.frictions, toks, 6);
+            } else if (/(안\s|못\s|않|그만|싫|포기|끊)/.test(cl)) {
+              pushUnique(anchors.negations, toks, 5);
+            } else if (/(매일|꾸준|주\s*\d|습관|취미|루틴|아침|밤|주말|운동|공부|작업)/.test(cl)) {
+              pushUnique(anchors.routines, toks, 5);
+            } else {
+              pushUnique(anchors.general, toks, 8);
+            }
+          }
+
+          // 전체 일반 토큰 보강 (분류가 비었을 경우 대비)
+          if (anchors.general.length < 3) {
+            pushUnique(anchors.general, extractTokensFromClause(raw), 8);
+          }
+
+          // 연속 잠재 상태 7개 (어휘·문장 구조 힌트 + 텍스트 해시 미세 편차 + 새 엔트로피)
+          var h = textHashSeed(raw);
+          var hr = makeRng(h ^ secureRandUint32());
+          var jitter = function (amp) { return (hr() - 0.5) * amp; };
+
+          var lenNorm = clamp(raw.length / 260, 0, 1);
+          var desireHits = countMatches(raw, /(싶|목표|계획|꿈|준비|도전|시작|만들)/g);
+          var frictionHits = countMatches(raw, /(고민|걱정|불안|힘들|지치|막막|어렵|스트레스|부족|야근|빚|후회)/g);
+          var routineHits = countMatches(raw, /(매일|꾸준|습관|루틴|운동|공부|작업|주말|아침|밤)/g);
+          var negHits = countMatches(raw, /(안\s|못\s|않|그만|싫|포기|끊)/g);
+          var socialHits = countMatches(raw, /(친구|사람|가족|연인|회사|팀|모임|동료|관계|연락|혼자)/g);
+
+          var latent = {
+            inertia: clamp(0.46 + routineHits * 0.065 - desireHits * 0.025 + lenNorm * 0.08 + jitter(0.18), 0.08, 0.94),
+            volatility: clamp(0.36 + frictionHits * 0.055 + desireHits * 0.035 + negHits * 0.03 - routineHits * 0.03 + jitter(0.24), 0.12, 0.95),
+            momentum: clamp(0.05 + desireHits * 0.09 - frictionHits * 0.08 - negHits * 0.04 + jitter(0.42), -0.92, 0.92),
+            coupling: clamp(0.44 + socialHits * 0.065 + jitter(0.26), 0.08, 0.95),
+            slack: clamp(0.54 - frictionHits * 0.065 + routineHits * 0.04 + jitter(0.26), 0.08, 0.94),
+            sensitivity: clamp(0.48 + frictionHits * 0.05 + lenNorm * 0.07 + jitter(0.22), 0.12, 0.94),
+            entropy: clamp(0.42 + (clauses.length * 0.025) + jitter(0.36), 0.15, 0.96)
+          };
+
+          return { latent: latent, anchors: anchors, rawLen: raw.length };
+        }
+
+        // ---- 3단계: 1,000,000회 결합 4차원 수치 몬테카를로 시뮬레이션 ----
+        function runSimulation(latent, totalDays, runId, onProgress) {
+          return new Promise(function (resolve) {
+            var steps = Math.max(20, Math.min(48, Math.round(18 + Math.log10(Math.max(2, totalDays)) * 9.5)));
+            var qStep = Math.floor(steps * 0.25);
+            var mStep = Math.floor(steps * 0.5);
+            var tqStep = Math.floor(steps * 0.75);
+            var dt = 1.0 / steps;
+            var sqrtDt = Math.sqrt(dt);
+
+            var chosenIndex = secureRandInt(TOTAL_TRIALS);
+            var cryptoSeed = secureHex(16);
+            var baseSeed = parseInt(cryptoSeed.slice(0, 8), 16) >>> 0;
+            var rng = makeRng(baseSeed);
+
+            var bx = (latent.inertia - 0.5) * 0.6;
+            var by = latent.momentum * 0.7;
+            var bz = (latent.slack - 0.5) * 0.7;
+            var bw = (latent.entropy - 0.5) * 0.6;
+
+            var inertia = latent.inertia;
+            var vol = latent.volatility;
+            var mom = latent.momentum;
+            var coupling = latent.coupling;
+            var slack = latent.slack;
+            var sens = latent.sensitivity;
+            var ent = latent.entropy;
+
+            var hasSpare = false;
+            var spare = 0;
+            function randn() {
+              if (hasSpare) {
+                hasSpare = false;
+                return spare;
+              }
+              var u = 0, v = 0;
+              while (u <= 1e-9) u = rng();
+              while (v <= 1e-9) v = rng();
+              var mag = Math.sqrt(-2.0 * Math.log(u));
+              spare = mag * Math.sin(6.283185307179586 * v);
+              hasSpare = true;
+              return mag * Math.cos(6.283185307179586 * v);
+            }
+
+            var norms = new Float32Array(TOTAL_TRIALS);
+            var completed = 0;
+            var BATCH = 40000;
+            var chosen = null;
+
+            function stepChunk() {
+              if (runId !== app.runId) return;
+              var end = Math.min(TOTAL_TRIALS, completed + BATCH);
+
+              for (var i = completed; i < end; i++) {
+                var x = bx, y = by, z = bz, w = bw;
+                var isChosen = (i === chosenIndex);
+                var qState = null, mState = null, tqState = null;
+                var peakNorm = -1e9, peakStep = 0;
+                var troughNorm = 1e9, troughStep = 0;
+                var maxAbsShock = 0, maxShockStep = 0;
+                var shockCount = 0, shockSum = 0;
+                var prevMag = 0, curvature = 0;
+                var signChanges = 0, prevSign = 0;
+
+                for (var t = 1; t <= steps; t++) {
+                  var shock = 0;
+                  if (rng() < (0.022 + ent * 0.036)) {
+                    shock = Math.tan(Math.PI * (rng() - 0.5)) * (0.14 + vol * 0.16);
+                    if (shock > 2.6) shock = 2.6;
+                    else if (shock < -2.6) shock = -2.6;
+                  }
+
+                  var sig = (0.28 + vol * 0.82) * sqrtDt;
+                  var dx = (-inertia * 0.22 * x + coupling * 0.18 * Math.sin(y) + mom * 0.08) * dt + randn() * sig * 0.55 + shock * 0.22;
+                  var dy = (mom * 0.24 + coupling * 0.20 * x - 0.14 * y + Math.sin(w * 1.6) * 0.09) * dt + randn() * sig * 0.68 + shock * 0.48;
+                  var dz = ((slack - 0.5) * 0.18 - Math.abs(dy) * 0.14 + inertia * 0.12 * x - 0.16 * z) * dt + randn() * sig * 0.46 - Math.abs(shock) * 0.18;
+                  var dw = (sens * 0.16 * Math.abs(y - x) + Math.cos(z * 1.8) * 0.08 - 0.10 * w) * dt + randn() * sig * 0.52 + shock * 0.30;
+
+                  x += dx; y += dy; z += dz; w += dw;
+
+                  if (isChosen) {
+                    var score = x * 0.25 + y * 0.42 + z * 0.18 + w * 0.15;
+                    if (score > peakNorm) { peakNorm = score; peakStep = t; }
+                    if (score < troughNorm) { troughNorm = score; troughStep = t; }
+                    var stepMag = Math.abs(dx) + Math.abs(dy) + Math.abs(dz) + Math.abs(dw);
+                    if (t > 1) curvature += Math.abs(stepMag - prevMag);
+                    prevMag = stepMag;
+                    var curSign = dy >= 0 ? 1 : -1;
+                    if (t > 1 && curSign !== prevSign) signChanges++;
+                    prevSign = curSign;
+
+                    if (shock !== 0) {
+                      shockCount++;
+                      shockSum += shock;
+                      if (Math.abs(shock) > maxAbsShock) {
+                        maxAbsShock = Math.abs(shock);
+                        maxShockStep = t;
+                      }
+                    }
+                    if (t === qStep) qState = [x, y, z, w];
+                    if (t === mStep) mState = [x, y, z, w];
+                    if (t === tqStep) tqState = [x, y, z, w];
+                  }
+                }
+
+                var finalNorm = x * 0.25 + y * 0.42 + z * 0.18 + w * 0.15;
+                norms[i] = finalNorm;
+
+                if (isChosen) {
+                  chosen = {
+                    worldIndex: chosenIndex + 1,
+                    steps: steps,
+                    cryptoSeed: cryptoSeed,
+                    initials: [bx, by, bz, bw],
+                    quarters: qState || [x, y, z, w],
+                    mids: mState || [x, y, z, w],
+                    threeQuarters: tqState || [x, y, z, w],
+                    finals: [x, y, z, w],
+                    deltas: [x - bx, y - by, z - bz, w - bw],
+                    finalNorm: finalNorm,
+                    peakStep: peakStep,
+                    troughStep: troughStep,
+                    peakNorm: peakNorm,
+                    troughNorm: troughNorm,
+                    maxAbsShock: maxAbsShock,
+                    maxShockStep: maxShockStep,
+                    shockCount: shockCount,
+                    shockPolarity: shockSum > 0.15 ? 1 : (shockSum < -0.15 ? -1 : 0),
+                    curvature: curvature / steps,
+                    divergence: Math.abs(y - x) + Math.abs(w),
+                    signChanges: signChanges
+                  };
+                }
+              }
+
+              completed = end;
+              onProgress(completed);
+
+              if (completed < TOTAL_TRIALS) {
+                safeRaf(stepChunk);
+              } else {
+                // 전체 100만 개 대비 추첨 세계선의 위치(백분위) 계산
+                var lower = 0;
+                var targetNorm = chosen.finalNorm;
+                for (var k = 0; k < TOTAL_TRIALS; k++) {
+                  if (norms[k] < targetNorm) lower++;
+                }
+                chosen.populationRank = lower / TOTAL_TRIALS;
+                resolve(chosen);
+              }
+            }
+
+            safeRaf(stepChunk);
+          });
+        }
+
+        // ---- 5단계: 조합형 한국어 미래 산문 생성 엔진 ----
+        function classifyShape(w) {
+          var rank = w.populationRank;
+          var peakRatio = w.peakStep / w.steps;
+          var troughRatio = w.troughStep / w.steps;
+          var shockRatio = w.maxShockStep / w.steps;
+          var totalDelta = Math.abs(w.deltas[0]) + Math.abs(w.deltas[1]) + Math.abs(w.deltas[2]) + Math.abs(w.deltas[3]);
+
+          if (rank < 0.09 || rank > 0.91 || w.maxAbsShock > 1.35) return "outlier_leap";
+          if (w.shockCount >= 2 && shockRatio < 0.36 && Math.abs(w.deltas[1]) > 0.18) return "early_bend";
+          if (troughRatio >= 0.2 && troughRatio <= 0.68 && w.finals[1] > w.mids[1] + 0.08) return "dip_reframe";
+          if (w.curvature > 0.24 && w.signChanges > w.steps * 0.48) return "oscillation";
+          if (peakRatio > 0.72 && Math.abs(w.finals[1] - w.mids[1]) > 0.18) return "late_drift";
+          if (totalDelta < 0.55 && w.divergence < 0.55) return "quiet_compound";
+          return "sideways_shift";
+        }
+
+        function computeDateLandmark(today, target, fraction) {
+          var ms = today.getTime() + (target.getTime() - today.getTime()) * fraction;
+          var d = new Date(ms);
+          return d.getFullYear() + "년 " + seasonOfMonth(d.getMonth() + 1);
+        }
+
+        function sanitizeProse(text) {
+          return String(text || "")
+            .replace(/[ \t]+/g, " ")
+            .replace(/\s+([,.!?])/g, "$1")
+            .replace(/([,.!?])([가-힣a-zA-Z])/g, "$1 $2")
+            .replace(/\.\.+/g, ".")
+            .replace(/,\s*,+/g, ",")
+            .replace(/\n{3,}/g, "\n\n")
+            .trim();
+        }
+
+        function buildFutureProse(bio, today, targetDate, horizonText, analysis, world) {
+          var seedInt = (parseInt(world.cryptoSeed.slice(8, 16), 16) ^ secureRandUint32()) >>> 0;
+          var rng = makeRng(seedInt);
+
+          // 이전 실행과 다른 문체(Voice) 보장
+          var allVoices = ["observational", "snapshot", "retrospective", "notebook", "ironic", "letter"];
+          var voicePool = allVoices.filter(function (v) { return v !== app.lastVoice; });
+          var voice = pick(voicePool, rng);
+          app.lastVoice = voice;
+
+          var shape = classifyShape(world);
+          var couplingMode = world.finals[0] * world.finals[1] > 0.08 ? "aligned" : (Math.abs(world.finals[1] - world.finals[0]) > 0.35 ? "divergent" : "independent");
+          var slackMode = world.finals[2] > 0.22 ? "spacious" : (world.finals[2] < -0.22 ? "fragile" : "tight");
+          var shockMode = world.maxAbsShock > 1.1 ? "sudden" : (world.shockCount >= 2 ? "echoing" : (world.shockCount === 1 ? "gradual" : "calm"));
+
+          var tYear = targetDate.getFullYear();
+          var tMonth = targetDate.getMonth() + 1;
+          var tSeason = seasonOfMonth(tMonth);
+          var tSeasonKey = seasonAdj(tMonth);
+          var midMark = computeDateLandmark(today, targetDate, 0.5);
+          var earlyMark = computeDateLandmark(today, targetDate, 0.24);
+          var shockMark = computeDateLandmark(today, targetDate, clamp(world.maxShockStep / world.steps, 0.12, 0.92));
+
+          // 사용자 추출 앵커 준비 (중복 사용 최소화)
+          var poolDesire = shuffle(analysis.anchors.desires, rng);
+          var poolFriction = shuffle(analysis.anchors.frictions, rng);
+          var poolNeg = shuffle(analysis.anchors.negations, rng);
+          var poolRoutine = shuffle(analysis.anchors.routines, rng);
+          var poolGen = shuffle(analysis.anchors.general, rng);
+
+          var aDesire = poolDesire[0] || "";
+          var aFriction = poolFriction[0] || "";
+          var aNeg = poolNeg[0] || "";
+          var aRoutine = poolRoutine[0] || "";
+          var aGen = poolGen[0] || poolDesire[1] || poolFriction[1] || "";
+
+          // 계절별 빛·공기 묘사
+          var weatherBySeason = {
+            spring: [
+              "창문 틈으로 미지근한 바람이 밀려 들어오는",
+              "아직 완전히 풀리지 않은 저녁 공기가 골목에 내려앉은",
+              "보도블록 틈새가 젖었다 마르기를 반복하는",
+              "흐릿한 꽃가루가 가로등 아래 천천히 떠다니는"
+            ],
+            summer: [
+              "장마가 지나간 뒤 습기가 유리창에 얇게 맺힌",
+              "에어컨 실외기 소리가 멀리서 낮게 깔리는",
+              "늦은 해가 건물 모서리에 길게 걸려 있는",
+              "소나기가 한차례 훑고 지나간 아스팔트 냄새가 남은"
+            ],
+            autumn: [
+              "해가 짧아져 다섯 시만 넘어도 어스름이 번지는",
+              "마른 잎이 발끝에서 조용히 바스락거리는",
+              "외투를 걸치기엔 조금 애매하게 서늘한",
+              "저녁 하늘이 옅은 구릿빛으로 식어가는"
+            ],
+            winter: [
+              "유리창 안쪽으로 희미한 김이 서려 있는",
+              "입김이 잠깐 맺혔다가 금세 흩어지는",
+              "어둠이 이르게 내려앉아 실내등이 유난히 따뜻해 보이는",
+              "건조하고 차가운 공기가 뺨에 닿는"
+            ]
+          };
+
+          var places = [
+            "조명이 조금 낮은 동네 카페 구석 자리",
+            "평일 저녁의 지하철 환승 통로",
+            "창밖으로 전봇대와 지붕이 보이는 좁은 방",
+            "한 번쯤 옮겼거나 배치를 바꾼 책상 앞",
+            "비가 오면 소리가 먼저 들리는 창가",
+            "문 닫기 직전의 조용한 편의점 테이블",
+            "오래 열어 둔 브라우저 탭이 가득한 화면 앞",
+            "새벽 첫 버스를 기다리는 정류장",
+            "익숙한 줄 알았는데 간판이 바뀐 골목 모퉁이",
+            "물건이 절반쯤 줄어든 좁은 주방",
+            "엘리베이터 거울에 피곤한 얼굴이 잠깐 스치는 순간",
+            "낯선 동네 세탁소 앞 벤치"
+          ];
+
+          var artifacts = [
+            "누군가 빌려주고 잊어버린 얇은 책 한 권",
+            "실수로 저장해 둔 채 지우지 않은 연락처 하나",
+            "예전과 완전히 달라진 수면 리듬",
+            "며칠씩 미뤘다가 뒤늦게 보낸 짧은 답장",
+            "관심 밖이라 지나칠 뻔했던 짧은 글",
+            "정리하다가 다시 꺼내 읽은 옛날 메모",
+            "어느 날 아무 이유 없이 바꾼 귀갓길",
+            "버리기 아까워 남겨 둔 낡은 노트",
+            "한동안 쓰지 않던 물건을 서랍에서 꺼낸 일",
+            "별뜻 없이 고쳐 쓴 짧은 문장 하나",
+            "오래 미뤄 두었던 서류 봉투",
+            "새로 생긴 사소한 말버릇"
+          ];
+
+          var agePhrase = "";
+          if (analysis.anchors.age !== null && app.totalDays >= 300) {
+            var futureAge = analysis.anchors.age + Math.round(app.totalDays / 365);
+            if (futureAge > analysis.anchors.age && futureAge <= 105) {
+              agePhrase = futureAge + "살 무렵의 ";
+            }
+          }
+
+          var weather = pick(weatherBySeason[tSeasonKey], rng);
+          var place = pick(places, rng);
+          var artifact = pick(artifacts, rng);
+          var artifact2 = pick(artifacts.filter(function (x) { return x !== artifact; }), rng);
+
+          // 문체별 도입 문단 (P1)
+          var p1 = "";
+          if (voice === "snapshot") {
+            p1 = tYear + "년 " + tMonth + "월의 " + weather + " 어느 날, " + agePhrase + "너는 " + place + "에 앉아 있다. 거창한 사건의 한복판이라기보다는, 하루가 거의 끝나갈 때쯤 문득 " + artifact + " 쪽으로 시선이 멈추는 종류의 시간이다.";
+          } else if (voice === "retrospective") {
+            p1 = tYear + "년 " + tSeason + "에 닿고 나서야 지나온 " + horizonText + "의 모양이 비로소 한눈에 들어온다. 당시에는 그저 지나가는 기분이나 우연처럼 여겼던 조각들이 " + place + " 같은 평범한 장면 속에서 천천히 자리를 바꾼 뒤였다.";
+          } else if (voice === "notebook") {
+            p1 = "기록 시점 " + tYear + "년 " + tMonth + "월. " + weather + " 계절이다. 지금 눈앞에 남은 것은 대단한 성취 목록이 아니라, " + artifact + "처럼 설명하기 애매한 흔적들과 꽤 달라져 버린 일상의 밀도다.";
+          } else if (voice === "ironic") {
+            p1 = "솔직히 말해, " + tYear + "년 " + tSeason + "의 모습은 지금 머릿속으로 그리는 그림과 그리 닮아 있지 않다. " + weather + " 날 " + place + "에서 네가 확인하는 건 계획표의 체크 표시가 아니라, 전혀 다른 쪽으로 휘어져 버린 생활의 중심축이다.";
+          } else if (voice === "letter") {
+            p1 = tYear + "년 " + tMonth + "월에서 잠깐 뒤를 돌아보며 적는다면, " + horizonText + "은 생각보다 조용했고 또 생각보다 단호했다. " + weather + " 오후에 " + place + "에 서 있는 지금, 예전 네가 얼마나 많은 걸 미리 걱정하며 살았는지 이제야 조금 알 것 같다.";
+          } else {
+            p1 = tYear + "년 " + tSeason + ", " + weather + " 시간에 너의 일상은 지금과는 다른 온도를 띠고 있다. " + place + " 같은 흔한 풍경조차 예전과 같은 의미를 갖지 않는데, 그건 세상이 갑자기 변해서라기보다 네가 그것을 바라보는 속도가 달라졌기 때문이다.";
+          }
+
+          // 궤적 기하학 문단 (P2)
+          var shapeLines = {
+            early_bend: [
+              "흐름은 꽤 이른 시점에 꺾였다. " + earlyMark + " 무렵에 스쳐 간 사소한 선택 하나가 이후의 관성을 통째로 틀어 놓았고, 그 뒤로는 처음 예상했던 경로로 돌아갈 필요 자체가 사라졌다.",
+              "변화는 기다리지 않았다. " + earlyMark + "쯤 예상 밖의 방향 전환이 먼저 찾아왔고, 오히려 그 이후의 긴 시간은 바뀐 궤도에 천천히 적응하며 단단해지는 과정에 가까웠다."
+            ],
+            late_drift: [
+              "오랫동안 겉으로는 거의 아무 일도 일어나지 않는 것처럼 보였다. " + midMark + "까지도 묵묵히 이어지던 균형이 " + tYear + "년에 가까워질 무렵에야 조용히, 하지만 되돌릴 수 없을 만큼 다른 각도로 기울기 시작한다.",
+              "절반이 넘는 시간 동안 네 하루는 크게 요동치지 않는다. 정작 결정적인 움직임은 모두가 이미 패턴을 안다고 착각한 후반부에, 아주 늦은 파도처럼 밀려와 자리를 옮겨 놓는다."
+            ],
+            quiet_compound: [
+              "극적인 분기점은 끝내 나타나지 않는다. 대신 눈에 띄지 않는 작은 선택들이 겹겹이 쌓여, " + midMark + "을 지나면서부터는 전과 같은 방식으로 하루를 보낼 수 없는 사람이 되어 있다.",
+              "누가 옆에서 지켜봤다면 별 변화가 없다고 말했을지도 모른다. 하지만 안쪽에서는 느린 누적이 조용히 진행되었고, " + tYear + "년 " + tSeason + "쯤에는 그 미세한 차이가 생활 전체의 결을 바꿔 놓는다."
+            ],
+            dip_reframe: [
+              "한 번은 꽤 깊게 가라앉는 구간이 있었다. " + midMark + " 안팎에서 쌓아 둔 리듬이 한계에 닿아 손을 놓을 수밖에 없었고, 이상하게도 그 비워짐 이후에야 진짜로 맞는 방향이 눈에 들어오기 시작했다.",
+              "계속 앞으로만 나아가는 그림은 아니었다. 중간에 속도가 확 줄고 기운이 빠지는 시기가 분명히 있었지만, 그 멈춤이 있었기에 억지로 끌고 가던 것들을 자연스럽게 내려놓을 수 있었다."
+            ],
+            oscillation: [
+              "한 가지 결론으로 깔끔하게 수렴하지는 않는다. " + earlyMark + " 이후로도 두세 번은 마음이 크게 흔들리고 생활이 들썩이는데, 신기한 건 그 진동 자체가 나중에는 제법 쓸 만한 균형 감각이 되어 남는다는 점이다.",
+              "이 길이 맞다고 확신했다가도 몇 달 뒤엔 다시 고개를 젓게 되는 날들이 이어진다. 그러나 계속 흔들리며 조율한 덕분에, 한 번의 실패나 변수로 쉽게 무너지지 않는 묘한 탄력이 생긴다."
+            ],
+            sideways_shift: [
+              "높낮이로만 따지면 크게 오르거나 추락한 흔적은 없다. 대신 네가 서 있던 무대 자체가 옆으로 한 뼘쯤 미끄러져, 예전엔 중요했던 기준이 이제는 전혀 다른 무게로 느껴진다.",
+              "성공이냐 실패냐로 가르기 어려운 이동이다. 겉으로 보면 비슷한 자리를 맴도는 것 같아도, " + midMark + "을 지나며 관심과 에너지가 흐르는 축 자체가 옆 방향으로 완전히 옮겨 가 있다."
+            ],
+            outlier_leap: [
+              "수많은 평행 경로 가운데서도 유난히 바깥쪽 가장자리로 튀어나간 궤적이다. " + shockMark + " 무렵에 일어난 뜻밖의 변수가 평소라면 절대로 고르지 않았을 선택지 앞으로 너를 데려다 놓는다.",
+              "흔히 예상할 수 있는 평균적인 결말에서는 제법 멀리 벗어난 모양새다. 누구의 조언도 딱 들어맞지 않는 지점에서, 너는 결국 전례 없는 방식으로 자신의 다음 페이지를 쓰게 된다."
+            ]
+          };
+          var p2 = pick(shapeLines[shape], rng);
+
+          // 사용자 자기소개 앵커 직조 문단 (P3)
+          var p3Parts = [];
+          if (aDesire) {
+            p3Parts.push(pick([
+              "예전에 네가 품었던 " + eunNeun(aDesire) + " 꼭 처음 적은 모양 그대로 이루어지지는 않는다. 오히려 그 과정에서 곁가지로 떨어져 나온 작은 감각이 훨씬 오래 살아남는다.",
+              "처음 마음속에 두었던 " + iGa(aDesire) + " 생각보다 다른 얼굴로 되돌아온다. 애써 밀어붙이던 시기보다, 힘을 조금 뺀 뒤의 " + tSeason + "에 뜻밖의 접점이 만들어진다.",
+              eulReul(aDesire) + " 둘러싼 고민은 여전히 완전히 사라지지 않았지만, 이제는 그것에 휘둘리는 대신 적당한 거리를 두고 다룰 줄 아는 눈이 생겼다."
+            ], rng));
+          }
+          if (aFriction) {
+            p3Parts.push(pick([
+              "한때 유독 신경을 갉아먹던 " + eunNeun(aFriction) + " 어느 순간부터 가장 큰 문제가 아니게 된다. 해결되었다기보다, 그걸 안고도 멀쩡히 걸어가는 요령을 몸이 먼저 익혀 버린 셈이다.",
+              "지금 발목을 잡는 것처럼 느껴지는 " + iGa(aFriction) + " 나중에 보면 오히려 불필요한 욕심을 덜어내는 필터 역할을 했다는 걸 뒤늦게 깨닫는다.",
+              eulReul(aFriction) + " 피하려 애쓸수록 제자리걸음이 길어졌지만, 마주 보고 속도를 조절하기 시작하자 하루의 숨통이 조금씩 트인다."
+            ], rng));
+          }
+          if (aRoutine && p3Parts.length < 2) {
+            p3Parts.push(pick([
+              "사소해 보이던 " + eunNeun(aRoutine) + " 의외로 가장 단단한 버팀목이 된다. 다른 것들이 흔들릴 때도 그 작은 반복 하나가 하루의 바닥을 붙잡아 준다.",
+              "꾸준히 이어온 " + gwaWa(aRoutine) + " 비슷한 리듬의 시간이 쌓여, 어느새 너를 설명하는 가장 자연스러운 습관으로 굳어진다."
+            ], rng));
+          }
+          if (aNeg && p3Parts.length < 2) {
+            p3Parts.push(pick([
+              "스스로 선을 그어 두었던 " + eunNeun(aNeg) + " 끝까지 금기로 남지는 않는다. 상황이 바뀌면 예전의 단정도 생각보다 가볍게 풀리는 법이다.",
+              "분명하게 밀어냈던 " + iGa(aNeg) + " 오히려 다른 각도에서 다시 말을 걸어오는 묘한 순간을 한 번쯤 지나게 된다."
+            ], rng));
+          }
+          if (aGen && p3Parts.length < 2) {
+            p3Parts.push(pick([
+              "그 와중에 " + gwaWa(aGen) + " 얽힌 평범한 기억 하나가 오래 남는다. 대단한 이유는 없는데, 이상하게 그때의 장면만 유독 선명하게 떠오른다.",
+              "무심코 흘려보낸 줄 알았던 " + iGa(aGen) + " " + midMark + " 이후의 어느 오후에 뜻밖의 힌트로 다시 불쑥 튀어나온다."
+            ], rng));
+          }
+          if (!p3Parts.length) {
+            p3Parts.push(pick([
+              "지금의 너를 이루는 작은 습관 몇 개는 형태를 바꾼 채 남고, 대신 그럴듯해 보였던 계획 몇 개는 소리 없이 사라진다.",
+              "어릴 적부터 당연하게 여겼던 우선순위 하나가 조용히 뒤집히면서, 하루에 쓰는 에너지의 방향이 크게 달라진다."
+            ], rng));
+          }
+          var p3 = p3Parts.join(" ");
+
+          // 연동성(coupling), 여유(slack), 충격 질감(shock) 문단 (P4)
+          var couplingText = {
+            aligned: [
+              "안쪽의 리듬과 바깥의 흐름이 모처럼 비슷한 박자로 맞물린다. 억지로 떠받치지 않아도 일이 다음 일로 비교적 자연스럽게 이어지는 구간이 찾아온다.",
+              "마음의 속도와 현실의 속도가 크게 어긋나지 않는 시기가 열린다. 덕분에 주변의 기대와 네 선택 사이에서 불필요하게 소모되던 기운이 꽤 줄어든다."
+            ],
+            divergent: [
+              "바깥에서 보이는 모습과 안쪽의 체감이 제법 다르게 흘러간다. 남들은 괜찮아 보인다고 말할 때 너는 조용히 방향을 재조정하고 있고, 반대로 어수선해 보일 때 속으로는 오히려 단단한 결론에 다가가 있다.",
+              "타인의 시선이 따라오는 속도와 네 마음이 움직이는 속도가 엇박자를 낸다. 하지만 그 간극 덕분에 남의 기준에 맞추려 애쓰는 대신, 혼자만의 판단력을 또렷하게 키우게 된다."
+            ],
+            independent: [
+              "주변 환경의 변화와는 별개로 너만의 독립된 궤도가 형성된다. 누가 먼저 손을 내밀어 주기보다는, 네가 스스로 만든 작은 질서가 하루를 굴러가게 만든다.",
+              "크게 휩쓸리지도 않고 크게 의존하지도 않는 담백한 거리가 생긴다. 관계의 수는 예전보다 줄어들지 몰라도, 남아 있는 대화의 온도는 훨씬 선명해진다."
+            ]
+          };
+
+          var slackText = {
+            spacious: "생각보다 마음의 여백이 넉넉해져서, 예전 같으면 밤새 뒤척였을 일에도 일단 하루쯤 묵혀 두고 바라보는 여유가 생긴다.",
+            tight: "여유가 넘치지는 않지만 아슬아슬하게 무너지지도 않는, 제법 현실적인 긴장감 속에서 너는 자신에게 맞는 속도를 정확히 찾아낸다.",
+            fragile: "틈이 좁은 시기라 작은 피로에도 금세 예민해지지만, 그만큼 무엇을 덜어내야 숨을 쉴 수 있는지에 대한 감각만큼은 누구보다 빠르고 정확해진다."
+          };
+
+          var shockText = {
+            sudden: "특히 " + shockMark + " 무렵에 예고 없이 불거진 변수 하나가 잠시 모든 계획을 흐트러뜨린다. 하지만 그때 급하게 수습하며 발견한 " + iGa(artifact2) + " 나중에는 가장 흥미로운 전환점으로 기억된다.",
+            echoing: "크진 않지만 결이 비슷한 작은 파동들이 두세 차례 되돌아오며 여운을 남긴다. 덕분에 너는 한 번의 결론에 매달리지 않고, 그때그때 유연하게 매듭을 고쳐 묶는 법을 배운다.",
+            gradual: "한 차례 스쳐 지나간 변화는 요란하지 않았지만, 몇 달에 걸쳐 생활의 모서리를 조금씩 깎아 놓는다. 어느 날 문득 뒤를 돌아볼 때에야 그 간격이 꽤 벌어졌음을 실감한다.",
+            calm: "잠을 설칠 만큼 큰 충격파는 좀처럼 오지 않는다. 그 조용함이 오히려 낯설게 느껴질 때쯤, 너는 비로소 평온함도 연습해야 누릴 수 있다는 사실을 알게 된다."
+          };
+
+          var p4 = pick(couplingText[couplingMode], rng) + " " + slackText[slackMode] + " " + shockText[shockMode];
+
+          // 결말 문단 (P5) — 과장된 성공/파멸 없이 열린 여운
+          var endings = [
+            "결국 " + tYear + "년 " + tMonth + "월의 너는 지금보다 훨씬 완벽한 사람이 되어 있지는 않다. 다만 예전처럼 모든 답을 미리 알아내려 애쓰지 않은 채, 눈앞에 놓인 다음 문장을 읽듯 담담하게 하루를 건너고 있을 뿐이다.",
+            "그날의 너는 자신이 예전에 걱정했던 일들 중 절반 이상이 아예 일어나지 않았고, 정작 삶을 바꾼 건 전혀 목록에 없던 사소한 순간들이었다는 걸 안다. 그래서 문득 가볍게 웃고는, 다시 제 갈 길을 걷는다.",
+            "해가 완전히 기울고 나면 너는 " + eulReul(artifact) + " 슬쩍 밀어 두고 다음 날의 일정을 한 줄만 남겨 둔다. 확신은 여전히 반쯤만 차 있지만, 이제는 그 빈 절반이 오히려 다음을 열어 두는 공간처럼 느껴진다.",
+            "모든 퍼즐이 맞춰지지는 않았어도, 이제는 어느 조각이 네 것이 아닌지 구별할 줄 알게 된다. " + tYear + "년 " + tSeason + "의 공기는 그런 사람에게 딱 알맞은 정도로만 차갑고, 또 맑다.",
+            "어쩌면 너는 여전히 가끔씩 지금과 똑같은 질문을 품은 채 창밖을 바라볼지도 모른다. 달라진 것이 있다면, 그 질문이 더 이상 불안의 증거가 아니라 살아 움직이고 있다는 조용한 확인처럼 들린다는 점이다.",
+            "누가 이 시간을 요약해 달라고 해도 한 문장으로 말하기는 어려울 것이다. 그래도 확실한 건, " + tYear + "년의 네가 지금의 너에게 굳이 변명할 필요 없이 조용히 고개를 끄덕여 줄 수 있을 만큼은 자기 방식대로 지나왔다는 사실이다."
+          ];
+          var p5 = pick(endings, rng);
+
+          // 선택적 6번째 짧은 여운 문장 (확률적으로 추가해 문단 수 다양화: 4~6문단)
+          var paragraphs = [p1, p2, p3, p4, p5];
+          if (rng() < 0.34) {
+            paragraphs.splice(3, 1); // 4문단 구성으로 압축 변주
+          } else if (rng() > 0.68) {
+            var coda = pick([
+              "바깥의 소음은 여전히 크지만, 네 방의 시계 소리만큼은 예전보다 훨씬 또렷하게 들린다.",
+              "그날 집으로 돌아가는 길에 너는 평소보다 한 정거장 일찍 내리고, 별일 없다는 듯 천천히 걷는다.",
+              "오래된 메모장의 마지막 줄에는 결국 아무것도 적지 않기로 한다. 아직 끝나지 않은 이야기에 굳이 마침표를 찍을 이유는 없으니까."
+            ], rng);
+            paragraphs.push(coda); // 6문단 구성
+          }
+
+          return paragraphs.map(sanitizeProse).filter(Boolean);
+        }
+
+        // ---- 실행 파이프라인 ----
+        function stopWaitTimer() {
+          if (app.waitInterval) {
+            clearInterval(app.waitInterval);
+            app.waitInterval = null;
+          }
+        }
+
+        function startPipeline() {
+          var bio = dom.bioInput ? dom.bioInput.value.trim() : "";
+          if (!bio) {
+            if (dom.inputError) {
+              dom.inputError.textContent = "자기소개를 한 줄 이상 작성해 주세요.";
+              dom.inputError.classList.add("show");
+            }
+            if (dom.bioInput) dom.bioInput.focus();
+            return;
+          }
+          if (dom.inputError) dom.inputError.classList.remove("show");
+
+          stopWaitTimer();
+          var runId = ++app.runId;
+          app.bio = bio;
+          app.waitSec = Math.max(0, Math.min(600, Math.round(Number(dom.waitCustomSec ? dom.waitCustomSec.value : 10) || 0)));
+          safeSetStorage(DRAFT_KEY, bio);
+
+          // 2단계: 로컬 한국어 분석
+          var analysis = analyzeBio(bio);
+
+          // 3단계: 1,000,000회 수치 시뮬레이션
+          if (dom.simCount) dom.simCount.textContent = "0";
+          if (dom.simProgress) dom.simProgress.style.width = "0%";
+          showScreen("sim");
+
+          runSimulation(analysis.latent, app.totalDays, runId, function (done) {
+            if (dom.simCount) dom.simCount.textContent = done.toLocaleString("ko-KR");
+            if (dom.simProgress) dom.simProgress.style.width = ((done / TOTAL_TRIALS) * 100).toFixed(1) + "%";
+          }).then(function (world) {
+            if (runId !== app.runId) return;
+
+            // 대기 동안 메모리에서 최종 산문 미리 생성
+            var paragraphs = buildFutureProse(app.bio, app.today, app.targetDate, app.horizonText, analysis, world);
+            app.lastProsePlain = paragraphs.join("\n\n");
+
+            function revealResult() {
+              if (runId !== app.runId) return;
+              stopWaitTimer();
+              if (dom.futureProse) {
+                dom.futureProse.innerHTML = "";
+                for (var i = 0; i < paragraphs.length; i++) {
+                  var p = document.createElement("p");
+                  p.textContent = paragraphs[i];
+                  dom.futureProse.appendChild(p);
+                }
+              }
+              if (dom.copyFeedback) {
+                dom.copyFeedback.textContent = "";
+                dom.copyFeedback.classList.remove("show");
+              }
+              if (dom.proseStage) dom.proseStage.classList.remove("visible");
+              showScreen("result");
+              safeRaf(function () {
+                safeRaf(function () {
+                  if (dom.proseStage) dom.proseStage.classList.add("visible");
+                });
+              });
+            }
+
+            // 대기 시간이 0초면 바로 공개
+            if (app.waitSec <= 0) {
+              revealResult();
+              return;
+            }
+
+            // 4단계: 목표 시점 도달 대기
+            var remaining = app.waitSec;
+            if (dom.waitHeading) dom.waitHeading.textContent = formatDateKR(app.targetDate) + "의 시간대 도달 대기 중";
+            if (dom.waitTimer) dom.waitTimer.textContent = formatMMSS(remaining);
+            if (dom.btnSkipWait) {
+              dom.btnSkipWait.onclick = function () {
+                revealResult();
+              };
+            }
+            showScreen("wait");
+
+            app.waitInterval = setInterval(function () {
+              if (runId !== app.runId) {
+                stopWaitTimer();
+                return;
+              }
+              remaining -= 1;
+              if (remaining <= 0) {
+                if (dom.waitTimer) dom.waitTimer.textContent = "00:00";
+                revealResult();
+              } else {
+                if (dom.waitTimer) dom.waitTimer.textContent = formatMMSS(remaining);
+              }
+            }, 1000);
+          });
+        }
+
+        function goHome() {
+          app.runId++;
+          stopWaitTimer();
+          if (dom.proseStage) dom.proseStage.classList.remove("visible");
+          showScreen("input");
+        }
+
+        function showCopyNote(msg) {
+          if (!dom.copyFeedback) return;
+          dom.copyFeedback.textContent = msg;
+          dom.copyFeedback.classList.add("show");
+          setTimeout(function () {
+            if (dom.copyFeedback) dom.copyFeedback.classList.remove("show");
+          }, 2200);
+        }
+
+        function copyResult() {
+          var txt = app.lastProsePlain;
+          if (!txt) return;
+          try {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+              navigator.clipboard.writeText(txt).then(function () {
+                showCopyNote("결과 텍스트를 복사했습니다.");
+              }, function () {
+                fallbackCopy(txt);
+              });
+              return;
+            }
+          } catch (_) {}
+          fallbackCopy(txt);
+        }
+
+        function fallbackCopy(txt) {
+          try {
+            var ta = document.createElement("textarea");
+            ta.value = txt;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.focus();
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+            showCopyNote("결과 텍스트를 복사했습니다.");
+          } catch (_) {
+            showCopyNote("복사가 지원되지 않는 환경입니다.");
+          }
+        }
+
+        // ---- 이벤트 바인딩 ----
+        if (dom.horizonChips) {
+          dom.horizonChips.addEventListener("click", function (e) {
+            var btn = e.target && e.target.closest ? e.target.closest(".chip-btn") : null;
+            if (!btn) return;
+            setHorizonFromDuration(btn.getAttribute("data-val"), btn.getAttribute("data-unit"), true);
+          });
+        }
+        if (dom.durationVal) {
+          dom.durationVal.addEventListener("input", function () {
+            setHorizonFromDuration(dom.durationVal.value, dom.durationUnit ? dom.durationUnit.value : "year", false);
+          });
+        }
+        if (dom.durationUnit) {
+          dom.durationUnit.addEventListener("change", function () {
+            setHorizonFromDuration(dom.durationVal ? dom.durationVal.value : 3, dom.durationUnit.value, false);
+          });
+        }
+        if (dom.targetDateInput) {
+          dom.targetDateInput.addEventListener("change", function () {
+            setHorizonFromDate(dom.targetDateInput.value);
+          });
+        }
+
+        if (dom.waitChips) {
+          dom.waitChips.addEventListener("click", function (e) {
+            var btn = e.target && e.target.closest ? e.target.closest(".chip-btn") : null;
+            if (!btn) return;
+            var sec = btn.getAttribute("data-sec");
+            if (dom.waitCustomSec) dom.waitCustomSec.value = sec;
+            var all = dom.waitChips.querySelectorAll(".chip-btn");
+            for (var i = 0; i < all.length; i++) all[i].classList.remove("active");
+            btn.classList.add("active");
+          });
+        }
+        if (dom.waitCustomSec) {
+          dom.waitCustomSec.addEventListener("input", function () {
+            var v = dom.waitCustomSec.value;
+            if (dom.waitChips) {
+              var all = dom.waitChips.querySelectorAll(".chip-btn");
+              for (var i = 0; i < all.length; i++) {
+                all[i].classList.toggle("active", all[i].getAttribute("data-sec") === v);
+              }
+            }
+          });
+        }
+
+        if (dom.btnStart) dom.btnStart.addEventListener("click", startPipeline);
+        if (dom.btnRerun) dom.btnRerun.addEventListener("click", startPipeline);
+        if (dom.btnCopy) dom.btnCopy.addEventListener("click", copyResult);
+        if (dom.btnHome) dom.btnHome.addEventListener("click", goHome);
+
+        // 초기값 설정 (기본 3년 후, 최소 내일, 이전 자기소개 복원)
+        var tomorrow = addDuration(startOfDay(new Date()), 1, "day");
+        if (dom.targetDateInput) dom.targetDateInput.min = toDateISO(tomorrow);
+        setHorizonFromDuration(3, "year", true);
+
+        var savedDraft = safeGetStorage(DRAFT_KEY);
+        if (savedDraft && dom.bioInput && !dom.bioInput.value) {
+          dom.bioInput.value = savedDraft;
+        }
+      } catch (initErr) {
+        showFatal(initErr);
+      }
+    })();
+  </script>
+</body>
+</html>
