@@ -282,15 +282,17 @@
   }
 
   function downloadEventsCSV(events, filename) {
-    var header = ['인스턴스ID', '종류', '시각(ISO)', '날짜', '영역', '성향', '중요도', '거시국면', '연간기저율(%)', '팩', '인과선행', '사건내용', '가상 인물', '4축 상태', '4축 변화량'];
+    var header = ['인스턴스ID', '종류', '시각(ISO)', '날짜', '영역', '성향', '중요도', '거시국면', '연간기저율(%)', '팩', '인과선행', '사건내용', '가상 인물', '사회 변화', '4축 상태', '4축 변화량'];
     var lines = [header.map(escapeCsvCell).join(',')];
     for (var i = 0; i < events.length; i++) {
       var ev = events[i];
       var probPct = ev.annualProb !== undefined ? (ev.annualProb * 100).toFixed(1) : '';
       lines.push([
         ev.instanceId || ev.id || '', ev.type || 'major', Number.isFinite(ev.timestamp) ? new Date(ev.timestamp).toISOString() : '', ev.date || '', ev.axisLabel || '', ev.tone || '',
-        ev.severity || '', ev.macroLabel || '', probPct, ev.pack || (ev.type === 'state' ? '' : 'core'),
-        ev.causalFrom || '', ev.text || '', ev.people && ev.people.length ? PFS.events.describePeople(ev.people) : '', ev.values ? ev.values.join(', ') : '', ev.delta ? ev.delta.join(', ') : ''
+        ev.severity || '', ev.macroLabel || '', probPct, ev.pack || (!ev.type || ev.type === 'major' ? 'core' : ''),
+        ev.causalFrom || '', ev.text || '', ev.people && ev.people.length ? PFS.events.describePeople(ev.people) : '',
+        ev.worldUpdates ? ev.worldUpdates.map(function (u) { return u.text; }).join(' / ') : '',
+        ev.values ? ev.values.join(', ') : '', ev.delta ? ev.delta.join(', ') : ''
       ].map(escapeCsvCell).join(','));
     }
     var csv = '\ufeff' + lines.join('\r\n');

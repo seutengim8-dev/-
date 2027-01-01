@@ -17,6 +17,14 @@
       var win = frame.contentWindow;
       var doc = frame.contentDocument;
       win.Worker = undefined;
+      doc.getElementById('clearWorldBtn').click();
+      doc.getElementById('worldCity').value = '테스트 지역';
+      doc.getElementById('worldInflation').value = '2';
+      doc.getElementById('worldUnemployment').value = '3';
+      doc.getElementById('worldDate').value = '2026-12-01';
+      doc.getElementById('worldSource').value = '테스트 출처';
+      doc.getElementById('saveWorldBtn').click();
+      if (doc.getElementById('worldBaselineStatus').textContent.indexOf('저장됨') === -1) throw new Error('도시 기준 저장 실패');
       doc.getElementById('clearBioBtn').click();
       if (win.PFS.storage.loadSavedBio() !== null) throw new Error('자기소개 삭제 실패');
       doc.getElementById('saveBioBtn').click();
@@ -40,7 +48,7 @@
       option.value = '1000';
       runs.appendChild(option);
       runs.value = '1000';
-      doc.getElementById('days').value = '30';
+      doc.getElementById('days').value = '365';
       doc.getElementById('cohortRuns').value = '2000';
       doc.getElementById('seed').value = '12345';
       doc.getElementById('runBtn').click();
@@ -85,6 +93,13 @@
           captured.text().then(function (text) {
             var data = JSON.parse(text);
             if (data.playbackEvents.length !== 80000) throw new Error('JSON 이벤트 개수 불일치');
+            if (!data.world || data.world.baseline.city !== '테스트 지역' ||
+                !data.playbackEvents.some(function (e) { return e.worldUpdates && e.worldUpdates.length; }) ||
+                doc.getElementById('worldSummary').textContent.indexOf('기억') === -1) throw new Error('사회 상태 또는 기억 누락');
+            doc.getElementById('worldInflation').value = '5';
+            doc.getElementById('saveWorldBtn').click();
+            if (data.world.baseline.inflation !== 2 || JSON.parse(win.localStorage.getItem('pfs_world_baseline_v1')).inflation !== 5) throw new Error('기준 갱신 또는 실행 시점 보존 실패');
+            doc.getElementById('clearWorldBtn').click();
             if (!data.evidence || !data.evidence.contextReference.url || !data.cohort.axisHighlights.length) throw new Error('예측 근거 누락');
             var personEvent = data.events.events.find(function (event) { return event.people && event.people.length; });
             if (!personEvent) throw new Error('가상 인물 사건이 생성되지 않았습니다');

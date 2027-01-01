@@ -17,7 +17,7 @@
   .sub { margin: 0 0 18px; font-size: 13px; color: var(--muted); }
   .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
   label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-  textarea, select, input[type="number"], input[type="text"] {
+  textarea, select, input[type="number"], input[type="text"], input[type="date"] {
     width: 100%; background: #0f172a; color: var(--text); border: 1px solid #334155;
     border-radius: 8px; padding: 8px 10px; font-family: inherit; font-size: 13.5px;
   }
@@ -87,7 +87,7 @@
 <div class="wrap">
   <h1>미래 사건 기록 시뮬레이터 v4</h1>
   <p class="sub" id="catalogSummary">100% 오프라인 · API 키 없음</p>
-  <p class="sub">선택된 세계선의 구간 끝값을 유지하며 시간순으로 <span id="eventTarget">80,000</span>개 이벤트를 실행합니다. 주요 생활 사건 외에는 4축 상태의 확률적 변화입니다. 사건에 등장하는 인물의 이름과 특징은 가상으로 생성됩니다. 전체 이벤트는 파일로 내보낼 수 있으며 브라우저 기록에는 요약만 저장됩니다.</p>
+  <p class="sub">선택된 세계선의 구간 끝값을 유지하며 시간순으로 <span id="eventTarget">80,000</span>개 이벤트를 실행합니다. 주요 생활 사건과 가상 사회 변화 외에는 4축 상태의 확률적 변화입니다. 인물과 사회는 가상 모델이며 실제 인물이나 미래가 아닙니다.</p>
 
   <div class="panel">
     <label for="bio">자기소개 (성격, 하는 일, 습관, 고민 자유 입력)</label>
@@ -213,6 +213,23 @@
     </details>
 
     <details class="box">
+      <summary>도시·경제 현실 기준값 입력 및 갱신 (선택)</summary>
+      <p class="status">직접 확인한 수치와 출처·기준일을 입력하세요. 자동 수집이나 실시간 갱신은 없으며, 저장 후 다음 실행부터 적용됩니다. 입력값의 진위와 최신성은 자동 검증하지 않습니다.</p>
+      <div class="grid">
+        <div><label for="worldCity">도시 또는 지역</label><input id="worldCity" type="text" maxlength="100" /></div>
+        <div><label for="worldInflation">물가상승률 (% · -20~100)</label><input id="worldInflation" type="number" min="-20" max="100" step="any" /></div>
+        <div><label for="worldUnemployment">실업률 (% · 0~100)</label><input id="worldUnemployment" type="number" min="0" max="100" step="any" /></div>
+        <div><label for="worldDate">자료 기준일</label><input id="worldDate" type="date" /></div>
+        <div><label for="worldSource">출처명 또는 주소</label><input id="worldSource" type="text" maxlength="500" /></div>
+      </div>
+      <div class="btns">
+        <button id="saveWorldBtn" class="sec mini" type="button">기준값 저장·갱신</button>
+        <button id="clearWorldBtn" class="sec mini" type="button">기준값 삭제</button>
+      </div>
+      <div id="worldBaselineStatus" class="status"></div>
+    </details>
+
+    <details class="box">
       <summary>도메인 확장팩 선택 &amp; 커스텀 JSON 팩 불러오기</summary>
       <div id="packToggles" class="checks"></div>
       <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -270,6 +287,10 @@
 
     <div id="abPanel" style="display:none;margin:10px 0;"></div>
     <div id="scenarioRow" class="pill-row" style="margin:10px 0;"></div>
+
+    <div class="sec-title"><span>가상 도시와 인물의 최종 상태</span></div>
+    <div id="worldSummary" class="meta-item"></div>
+    <p class="status">도시 지표와 인물 상태는 0~100의 가상 지수입니다. 30일마다 주민이 상호작용하고 기억을 남기며, 가끔 예상 밖의 일이 발생합니다. 도시와 관계 기억은 이후 주요 사건의 선택 가중치에 영향을 줍니다. 별도 코호트 확률과 사전 계산된 4축 세계선은 이 사회 모델을 반영하지 않습니다.</p>
 
     <div class="sec-title"><span>입력 해석과 영역별 모델 전망</span></div>
     <div id="predictionSummary" class="meta-item"></div>
@@ -339,6 +360,7 @@
 <script src="08-storage.js"></script>
 <script src="09-worker.js"></script>
 <script src="10-playback.js"></script>
+<script src="11-world.js"></script>
 <script src="interventions.js"></script>
 <script src="dev.pack.js"></script>
 <script src="design.pack.js"></script>
@@ -357,10 +379,48 @@
   'use strict';
   var lastRes = null, baseRes = null, lastEv = null, lastProfile = null, lastSpec = null, lastCohort = null, lastRunId = null;
   var lastText = '', activeAxis = 'all', activeScenario = 'base', cancelFn = null, playbackEvents = null, playbackPage = 0;
+  var worldKey = 'pfs_world_baseline_v1', currentBaseline = { mode: 'fictional' }, lastBaseline = null, lastWorld = null;
   var $ = function (id) { return document.getElementById(id); };
 
   function esc(s) {
     return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function baselineLabel(baseline) {
+    return baseline.mode === 'user'
+      ? baseline.city + ' · 물가상승률 ' + baseline.inflation + '% · 실업률 ' + baseline.unemployment +
+        '% · 기준일 ' + baseline.date + ' · 출처 ' + baseline.source + ' (사용자 입력, 검증되지 않음)'
+      : '현실 기준값 없음 · 가상 초기값';
+  }
+
+  function worldSummaryLines(world) {
+    if (!world) return [];
+    var snap = world.snapshot();
+    return [
+      '기준: ' + baselineLabel(snap.baseline),
+      '가상 지수: 경제 ' + snap.city.economy.toFixed(1) + ' · 사회 ' + snap.city.society.toFixed(1) + ' · 서비스 ' + snap.city.services.toFixed(1)
+    ].concat(snap.people.map(function (p) {
+      return p.role + ' ' + p.name + ' · 기분 ' + p.mood.toFixed(1) + ' · 자원 ' + p.resources.toFixed(1) +
+        ' · 신뢰 ' + p.trust.toFixed(1) + ' · 기억 ' + p.memoryCount + '건' +
+        (p.memories.length ? ' · 최근 기억: ' + p.memories.map(function (m) { return m.text; }).join(' / ') : '');
+    }));
+  }
+
+  function loadWorldBaseline() {
+    try {
+      var raw = window.localStorage.getItem(worldKey);
+      if (raw) currentBaseline = PFS.world.validateBaseline(JSON.parse(raw));
+      if (currentBaseline.mode === 'user') {
+        $('worldCity').value = currentBaseline.city;
+        $('worldInflation').value = currentBaseline.inflation;
+        $('worldUnemployment').value = currentBaseline.unemployment;
+        $('worldDate').value = currentBaseline.date;
+        $('worldSource').value = currentBaseline.source;
+      }
+      $('worldBaselineStatus').textContent = baselineLabel(currentBaseline);
+    } catch (error) {
+      $('worldBaselineStatus').textContent = '저장된 도시 기준값을 불러오지 못했습니다: ' + error.message;
+    }
   }
 
   function profileSummary(profile, cohort) {
@@ -579,8 +639,10 @@
     ['abBtn', 'rerunBtn', 'bmBtn', 'copyBtn', 'csvBtn', 'txtBtn', 'jsonBtn', 'savePredBtn'].forEach(function (id) { $(id).disabled = true; });
     try {
       var stream = PFS.events.createEventStream(profile, worldline, { enabledPacks: enabledPacks, intervention: intervention });
+      lastWorld = PFS.world.create(worldline.worldlineSeed, lastSpec.startDate, lastBaseline);
       cancelFn = PFS.playback.run(stream, worldline, profile.initialState, lastSpec.startDate, lastSpec.endDate, {
         latent: profile.latent,
+        world: lastWorld,
         prng: $('prngKind').value,
         intervention: intervention,
         onProgress: function (done, total, timestamp, event, majorCount) {
@@ -597,7 +659,7 @@
           $('cancelBtn').style.display = 'none';
           $('barWrap').style.display = 'none';
           $('playbackStatus').textContent += ' · 완료 (주요 사건 ' + generated.events.length.toLocaleString('ko-KR')
-            + '건, 나머지 상태 변화)';
+            + '건, 사회 및 4축 상태 변화 포함)';
           onDone();
           ['abBtn', 'rerunBtn', 'bmBtn', 'copyBtn', 'csvBtn', 'txtBtn', 'jsonBtn', 'savePredBtn'].forEach(function (id) { $(id).disabled = false; });
         },
@@ -667,6 +729,7 @@
       '[상태] ' + evRes.initialState.age + '세 ' + evRes.initialState.stage + ' -> ' + evRes.finalState.age + '세 ' + evRes.finalState.stage,
       '[모델 설명] 기저율과 조정계수는 출처 미확인 가정이며 실제 개인 확률이 아닙니다. 표본오차 구간은 모델 오류를 포함하지 않습니다.',
       '[입력과 전망] ' + profileSummary(lastProfile, lastCohort).join('\n'),
+      '[가상 도시와 인물] ' + worldSummaryLines(lastWorld).join('\n'),
       '[모델 사건 빈도] ' + (lastCohort && lastCohort.items || []).map(function (item) {
         return item.label + ': ' + item.probabilityPct + '% (' + item.hitCount + '/' + lastCohort.cohortRuns +
           ', 표본오차 구간 ' + item.simulationIntervalPct.join('~') + '%, 가정 기저율 연 ' + item.annualProbPct + '%)';
@@ -685,9 +748,10 @@
   }
 
   function buildFullText() {
-    return lastText + '\n\n[시간순 이벤트 · 상태 변화는 생활 사건이 아님]\n' + playbackEvents.map(function (ev) {
-      return new Date(ev.timestamp).toISOString() + ' [' + (ev.type === 'major' ? '주요 사건' : '상태 변화') + '] '
+    return lastText + '\n\n[시간순 이벤트 · 사회 및 상태 변화는 가상 기록]\n' + playbackEvents.map(function (ev) {
+      return new Date(ev.timestamp).toISOString() + ' [' + (ev.type === 'major' ? '주요 사건' : (ev.type === 'world' ? '사회 변화' : '상태 변화')) + '] '
         + ev.text + (ev.people && ev.people.length ? ' (가상 인물: ' + PFS.events.describePeople(ev.people) + ')' : '')
+        + (ev.worldUpdates && ev.type === 'major' ? ' · 사회 변화: ' + ev.worldUpdates.map(function (u) { return u.text; }).join(' / ') : '')
         + ' · 4축 상태 ' + ev.values.map(function (v) { return v.toFixed(4); }).join(', ');
     }).join('\n');
   }
@@ -705,7 +769,8 @@
     playbackPage = Math.max(0, Math.min(pages - 1, playbackPage));
     $('playbackList').innerHTML = playbackEvents.slice(playbackPage * size, (playbackPage + 1) * size).map(function (ev) {
       return '<div class="ev-row"><div class="ev-date">' + esc(new Date(ev.timestamp).toLocaleString('ko-KR')) +
-        '</div><div>' + (ev.type === 'major' ? '주요 사건' : '상태 변화') + '</div><div>' + esc(ev.text) + renderPeople(ev) +
+        '</div><div>' + (ev.type === 'major' ? '주요 사건' : (ev.type === 'world' ? '사회 변화' : '상태 변화')) + '</div><div>' + esc(ev.text) + renderPeople(ev) +
+        (ev.worldUpdates && ev.type === 'major' ? '<div class="meta-chip">' + esc(ev.worldUpdates.map(function (u) { return u.text; }).join(' / ')) + '</div>' : '') +
         ' · 4축 상태 ' + esc(ev.values.map(function (v) { return v.toFixed(2); }).join(' / ')) + '</div></div>';
     }).join('');
     $('pageStatus').textContent = (playbackPage + 1).toLocaleString('ko-KR') + ' / ' + pages.toLocaleString('ko-KR');
@@ -759,6 +824,7 @@
 
     renderScenarioButtons();
     renderCohortTable(lastCohort);
+    $('worldSummary').innerHTML = worldSummaryLines(lastWorld).map(function (line) { return '<div>' + esc(line) + '</div>'; }).join('');
     $('predictionSummary').innerHTML = profileSummary(lastProfile, lastCohort).map(function (line) { return '<div>' + esc(line) + '</div>'; }).join('');
     renderPlaybackPage();
 
@@ -821,6 +887,7 @@
     ['abBtn', 'rerunBtn', 'bmBtn', 'copyBtn', 'csvBtn', 'txtBtn', 'jsonBtn', 'savePredBtn'].forEach(function (id) { $(id).disabled = true; });
     $('playbackStatus').textContent = '시간순 이벤트 재생 대기 중';
     var bundle = readProfile();
+    lastBaseline = Object.assign({}, currentBaseline);
     var pCheck = PFS.validator.validateProfile(bundle.adjusted);
     if (!pCheck.ok) { $('status').textContent = '입력 오류: ' + pCheck.errors.join(', '); return; }
     var spec = PFS.engine.computeHorizonSpec(new Date(), Number($('days').value) || 1825, 'auto');
@@ -899,6 +966,27 @@
   }
 
   $('runBtn').addEventListener('click', function () { execute(false); });
+  $('saveWorldBtn').addEventListener('click', function () {
+    try {
+      var inflationText = $('worldInflation').value.trim(), unemploymentText = $('worldUnemployment').value.trim();
+      if (!inflationText || !unemploymentText) throw new Error('물가상승률과 실업률을 입력하세요.');
+      var value = PFS.world.validateBaseline({
+        mode: 'user', city: $('worldCity').value, source: $('worldSource').value, date: $('worldDate').value,
+        inflation: Number(inflationText), unemployment: Number(unemploymentText)
+      });
+      window.localStorage.setItem(worldKey, JSON.stringify(value));
+      currentBaseline = value;
+      $('worldBaselineStatus').textContent = '저장됨 · 다음 실행부터 적용: ' + baselineLabel(value);
+    } catch (error) { $('worldBaselineStatus').textContent = '기준값 저장 실패: ' + error.message; }
+  });
+  $('clearWorldBtn').addEventListener('click', function () {
+    try {
+      window.localStorage.removeItem(worldKey);
+      currentBaseline = { mode: 'fictional' };
+      ['worldCity', 'worldInflation', 'worldUnemployment', 'worldDate', 'worldSource'].forEach(function (id) { $(id).value = ''; });
+      $('worldBaselineStatus').textContent = '삭제됨 · 다음 실행부터 가상 초기값 적용';
+    } catch (error) { $('worldBaselineStatus').textContent = '기준값 삭제 실패: ' + error.message; }
+  });
   $('saveBioBtn').addEventListener('click', function () {
     if (!$('bio').value.trim()) { $('bioStatus').textContent = '저장할 자기소개를 입력하세요.'; return; }
     $('bioStatus').textContent = PFS.storage.saveBio($('bio').value)
@@ -1012,10 +1100,11 @@
           usage: '전국 통계 참고자료. 모델 입력이나 개인 확률 근거로 사용하지 않음.'
         }
       },
-      cohort: lastCohort, events: lastEv, playbackEvents: playbackEvents
+      world: lastWorld.snapshot(), cohort: lastCohort, events: lastEv, playbackEvents: playbackEvents
     }, 'future_log_v4.json');
   });
 
+  loadWorldBaseline();
   initStaticUI();
 })();
 </script>

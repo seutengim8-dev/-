@@ -846,6 +846,7 @@
           }
           w *= macroHazardMultiplier(ce, macroId);
           w *= sdeStateHazardMultiplier(ce, currentValues || snap.values);
+          if (currentValues && currentValues.world) w *= currentValues.world.weightForEvent(ce);
           var cInfo = causalMultiplierFor(ce.id, i, idLastPeriod, links);
           w *= cInfo.mult;
           if (intervention && intervention.eventProbMulByAxis && Number.isFinite(intervention.eventProbMulByAxis[ce.axis])) {

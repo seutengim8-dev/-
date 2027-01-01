@@ -7,7 +7,7 @@ const vm = require('node:vm');
 
 [
   '01-config.js', '02-rng.js', '03-josa.js', '04-profiler.js', '05-engine.js',
-  '06-events.js', '07-validator.js', '08-storage.js', '09-worker.js', '10-playback.js'
+  '06-events.js', '07-validator.js', '08-storage.js', '09-worker.js', '10-playback.js', '11-world.js'
 ].forEach(function (name) { require('./' + name); });
 
 function eventStream(major, onExecute) {
@@ -235,6 +235,84 @@ test('a new relationship after a breakup receives a different fictional partner'
   } finally {
     PFS.events.unregisterPool('person_test');
   }
+});
+
+test('world baseline validates source and affects modeled economy without claiming verified data', function () {
+  const baseline = { mode: 'user', city: '서울', inflation: 2, unemployment: 3, date: '2026-12-01', source: '통계 출처' };
+  assert.throws(function () { PFS.world.validateBaseline(Object.assign({}, baseline, { date: '2026-02-30' })); });
+  assert.throws(function () { PFS.world.validateBaseline(Object.assign({}, baseline, { source: '' })); });
+  assert.throws(function () { PFS.world.validateBaseline(Object.assign({}, baseline, { unemployment: 101 })); });
+  const start = new Date(2027, 0, 1);
+  const a = PFS.world.create(1, start, baseline);
+  const b = PFS.world.create(1, start, Object.assign({}, baseline, { unemployment: 20 }));
+  assert.ok(a.snapshot().city.economy > b.snapshot().city.economy);
+  assert.ok(a.weightForEvent({ axis: 'finance', tone: 'pos' }) > b.weightForEvent({ axis: 'finance', tone: 'pos' }));
+  assert.equal(a.snapshot().baseline.source, baseline.source);
+});
+
+test('world interactions and character memories influence later events reproducibly', function () {
+  const start = new Date(2027, 0, 1);
+  function run() {
+    const world = PFS.world.create(7, start);
+    const person = { id: 'person-1', name: '가상 인물', role: '친구' };
+    const positive = { timestamp: start.getTime(), axis: 'relation', tone: 'pos', text: '서로 도왔다', people: [person] };
+    const before = world.weightForEvent(positive);
+    for (let i = 0; i < 10; i++) world.observeEvent(positive);
+    const after = world.weightForEvent(positive);
+    assert.ok(after > before);
+    const personState = world.snapshot().people.find(function (p) { return p.id === person.id; });
+    assert.equal(personState.memoryCount, 10);
+    assert.equal(personState.memories.length, 6);
+    const updates = world.advance(start.getTime() + 360 * 86400000);
+    assert.equal(updates.length, 12);
+    assert.ok(updates.some(function (u) { return u.surprise; }));
+    assert.ok(updates.every(function (u) { return u.participants.length === 2; }));
+    assert.ok(world.snapshot().people.every(function (p) { return p.mood >= 0 && p.mood <= 100; }));
+    return { updates: updates, snapshot: world.snapshot() };
+  }
+  assert.deepEqual(run(), run());
+});
+
+test('major event selection incorporates the current world weights', function () {
+  const profile = PFS.profiler.analyze('29세 직장인');
+  const spec = PFS.engine.computeHorizonSpec(new Date(2027, 0, 1), 365);
+  let changed = false;
+  for (let seed = 1; seed <= 40 && !changed; seed++) {
+    const worldline = PFS.engine.reintegrateWorldline(profile.latent, spec, seed, undefined, { initialState: profile.initialState });
+    const positive = PFS.events.createEventStream(profile, worldline).iterator;
+    const negative = PFS.events.createEventStream(profile, worldline).iterator;
+    positive.next();
+    negative.next();
+    const a = [0, 0, 0, 0], b = [0, 0, 0, 0];
+    a.world = { weightForEvent: function (event) { return event.tone === 'pos' ? 1000 : 0.001; } };
+    b.world = { weightForEvent: function (event) { return event.tone === 'neg' ? 1000 : 0.001; } };
+    const first = positive.next(a).value, second = negative.next(b).value;
+    if (first && second && first.tone === 'pos' && second.tone === 'neg') changed = true;
+  }
+  assert.ok(changed, 'world weights did not affect event selection');
+});
+
+test('world changes execute chronologically inside the 80,000-event playback', async function () {
+  const start = new Date(2027, 0, 1), end = new Date(2028, 0, 1);
+  const worldline = { worldlineSeed: 42, timeline: [{ startDate: start, values: [0, 0, 0, 0] }] };
+  const major = [{ timestamp: start.getTime() + 120 * 86400000, id: 'friend', axis: 'relation', tone: 'pos', text: '친구를 만났다',
+    people: [{ id: 'person-1', name: '친구', role: '친구' }] }];
+  const world = PFS.world.create(42, start);
+  const events = await new Promise(function (resolve, reject) {
+    PFS.playback.run(eventStream(major), worldline, [0, 0, 0, 0], start, end,
+      { latent: { volatility: 0.3 }, world: world, onDone: resolve, onError: reject });
+  });
+  assert.equal(events.length, 80000);
+  const changes = events.flatMap(function (event) {
+    return (event.worldUpdates || []).map(function (update) {
+      assert.ok(update.timestamp <= event.timestamp);
+      return update;
+    });
+  });
+  assert.equal(changes.length, 12);
+  assert.ok(changes.every(function (update, i) { return !i || update.timestamp > changes[i - 1].timestamp; }));
+  assert.equal(events.find(function (event) { return event.id === 'friend'; }).worldContext.people[0].memoryCount, 1);
+  assert.ok(world.snapshot().people.find(function (p) { return p.id === 'person-1'; }).memoryCount >= 1);
 });
 
 test('standalone and source HTML scripts parse and referenced scripts exist', function () {

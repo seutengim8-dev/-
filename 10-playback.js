@@ -99,14 +99,19 @@
         var limit = Math.min(EVENT_COUNT, index + 500);
         while (index < limit) {
           var ev = null;
+          var worldUpdates = [];
           var previousState = state.slice();
           if (nextTime !== null && nextSlot === index) {
             advanceTo(nextTime);
-            var generated = stream.iterator.next(state.slice());
+            if (handlers.world) worldUpdates = handlers.world.advance(nextTime);
+            var selectionState = state.slice();
+            if (handlers.world) selectionState.world = handlers.world;
+            var generated = stream.iterator.next(selectionState);
             if (generated.done || (generated.value && generated.value.timestamp !== nextTime)) {
               throw new Error('사건 스트림의 실행 결과가 예정된 시각과 다릅니다.');
             }
             if (generated.value) {
+              if (handlers.world) generated.value.worldContext = handlers.world.observeEvent(generated.value);
               ev = Object.assign({ type: 'major' }, generated.value);
               majorCount++;
             }
@@ -119,6 +124,7 @@
             if (nextTime !== null) timestamp = Math.min(timestamp, nextTime);
             timestamp = Math.max(lastTime, timestamp);
             advanceTo(timestamp);
+            if (handlers.world) worldUpdates = worldUpdates.concat(handlers.world.advance(timestamp));
             ev = {
               type: 'state',
               instanceId: 'state#' + (index + 1),
@@ -126,6 +132,13 @@
               date: PFS.josa.formatDateKo(new Date(timestamp)),
               text: '4축 상태 변화'
             };
+          }
+          if (worldUpdates.length) {
+            ev.worldUpdates = worldUpdates;
+            if (ev.type === 'state') {
+              ev.type = 'world';
+              ev.text = worldUpdates.map(function (update) { return update.text; }).join(' / ');
+            }
           }
           ev.values = state.slice();
           ev.delta = state.map(function (value, axis) { return value - previousState[axis]; });
