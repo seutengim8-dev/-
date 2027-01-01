@@ -363,11 +363,23 @@
       ? opts.initialState.map(function (x) { return Number(clamp(Number(x) || 0, -1.5, 1.5).toFixed(4)); })
       : computeInitialState(metrics, initialFlags);
 
+    var manualAge = opts.age !== undefined && opts.age !== null && String(opts.age).trim() !== '' &&
+      Number.isFinite(parseInt(opts.age, 10)) && parseInt(opts.age, 10) >= 13 && parseInt(opts.age, 10) <= 85;
+    var writtenAge = normalized.match(/(?:만\s*)?(\d{1,2})\s*(?:세|살)/);
+    var ageSource = manualAge ? '직접 입력' :
+      (writtenAge && Number(writtenAge[1]) >= 13 && Number(writtenAge[1]) <= 85 ? '자기소개에서 추출' :
+        (/(고3|고등\s*3|고2|고등\s*2|고1|고등\s*1|중3|중학\s*3|중2|중학\s*2|중1|중학\s*1|고등학생|중학생|대학생|학부생|대학원생)/.test(normalized)
+          ? '학적 키워드로 가정' : '기본 가정'));
+    var stageSource = opts.stage ? '직접 선택' : age <= 18 ? '나이 기반 가정' :
+      (/(중학생|고등학생|중[123]|고[123]|수능 준비|대학원|학부|대학생|휴학생|재학생|졸업 예정|졸업반|창업|사업가|자영업|대표|프리랜서|1인 기업|매장 운영|쇼핑몰 운영|취준|취업 준비|백수|구직|공시생|수험생|무직|직장인|회사원|개발자|엔지니어|디자이너|마케터|매니저|재직|근무|출근|연봉|대리|과장|팀장|선생님|교사|간호사|공무원)/.test(lower)
+        ? '자기소개 키워드로 추정' : '나이 기반 가정');
+
     return {
       rawLength: normalized.length,
       profileSeed: profileSeed,
       age: age,
       stage: stage,
+      inputEvidence: { ageSource: ageSource, stageSource: stageSource },
       initialFlags: initialFlags,
       domains: domains,
       domainKeys: domains.map(function (d) { return d.key; }),

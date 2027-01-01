@@ -17,6 +17,12 @@
       var win = frame.contentWindow;
       var doc = frame.contentDocument;
       win.Worker = undefined;
+      doc.getElementById('clearBioBtn').click();
+      if (win.PFS.storage.loadSavedBio() !== null) throw new Error('자기소개 삭제 실패');
+      doc.getElementById('saveBioBtn').click();
+      if (win.PFS.storage.loadSavedBio() !== doc.getElementById('bio').value) throw new Error('자기소개 저장 실패');
+      doc.getElementById('clearBioBtn').click();
+      if (win.PFS.storage.loadSavedBio() !== null) throw new Error('자기소개 재삭제 실패');
       var testEvents = [];
       for (var i = 0; i < 200; i++) testEvents.push({
         id: 'ui_friend_' + i, label: '친구와 만남', axis: 'relation', tone: 'pos',
@@ -49,6 +55,15 @@
         } else if (status.indexOf(' · 완료') !== -1) {
           clearInterval(timer);
           var page = doc.getElementById('pageStatus').textContent;
+          if (doc.getElementById('predictionSummary').textContent.indexOf('입력하지 않은') === -1 ||
+              doc.getElementById('cohortBox').textContent.indexOf('실측 출처가 확인되지 않았으며') === -1) {
+            finish(false, '입력 근거 또는 모델 한계 설명 누락');
+            return;
+          }
+          if (win.PFS.storage.loadSavedBio() !== null) {
+            finish(false, '명시적 저장 없이 자기소개가 저장됨');
+            return;
+          }
           var rows = doc.querySelectorAll('#playbackList .ev-row').length;
           doc.getElementById('pageNext').click();
           var nextPage = doc.getElementById('pageStatus').textContent;
@@ -70,6 +85,7 @@
           captured.text().then(function (text) {
             var data = JSON.parse(text);
             if (data.playbackEvents.length !== 80000) throw new Error('JSON 이벤트 개수 불일치');
+            if (!data.evidence || !data.evidence.contextReference.url || !data.cohort.axisHighlights.length) throw new Error('예측 근거 누락');
             var personEvent = data.events.events.find(function (event) { return event.people && event.people.length; });
             if (!personEvent) throw new Error('가상 인물 사건이 생성되지 않았습니다');
             if (doc.getElementById('timelineOut').textContent.indexOf(personEvent.people[0].name) === -1) throw new Error('화면에 인물이 표시되지 않습니다');

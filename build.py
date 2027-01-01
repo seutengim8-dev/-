@@ -53,8 +53,10 @@ def build_single_html(template_path: Path, out_path: Path) -> None:
     html = LINK_CSS_RE.sub(inline_css, html)
     html = SCRIPT_TAG_RE.sub(inline_js, html)
 
+    # Explicit reference links do not load network resources until the user opens them.
+    offline_check = re.sub(r'(<a\s[^>]*\bhref=)(["\'])https?://[^"\']+\2', r'\1"#reference"', html, flags=re.I)
     for tok in FORBIDDEN_NET:
-        if tok in html:
+        if tok in offline_check:
             raise RuntimeError(f'오프라인 규칙 위반 토큰 감지({out_path}): {tok}')
 
     out_path.parent.mkdir(parents=True, exist_ok=True)

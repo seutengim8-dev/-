@@ -92,6 +92,11 @@
   <div class="panel">
     <label for="bio">자기소개 (성격, 하는 일, 습관, 고민 자유 입력)</label>
     <textarea id="bio" rows="3">29세 백엔드 개발자. 야근이 가끔 있지만 운동은 꾸준히 하고 있음. 이직을 고민 중이고 비상금을 모으는 중이다.</textarea>
+    <div class="btns">
+      <button id="saveBioBtn" class="sec mini" type="button">자기소개를 이 기기에 저장</button>
+      <button id="clearBioBtn" class="sec mini" type="button">저장된 자기소개 삭제</button>
+    </div>
+    <div id="bioStatus" class="status">저장된 자기소개가 없습니다. 위 내용은 예시이며, 저장을 선택하면 이 브라우저에만 남습니다.</div>
 
     <div class="grid-4">
       <div>
@@ -266,11 +271,20 @@
     <div id="abPanel" style="display:none;margin:10px 0;"></div>
     <div id="scenarioRow" class="pill-row" style="margin:10px 0;"></div>
 
+    <div class="sec-title"><span>입력 해석과 영역별 모델 전망</span></div>
+    <div id="predictionSummary" class="meta-item"></div>
+    <p class="status">입력하지 않은 정보는 알 수 없습니다. 나이·신분 및 상태의 기본값은 시뮬레이션 가정이지 실제 개인정보의 판정이 아닙니다.</p>
     <div class="sec-title">
-      <span>기간 내 사건 누적 발생 확률표 (상위 12개 · 계절성·SDE·인과 체인 반영)</span>
+      <span>기간 내 모델 사건 빈도 (상위 12개)</span>
       <button id="savePredBtn" class="sec mini" disabled>예측 검증 목록에 저장</button>
     </div>
     <div id="cohortBox" style="margin-bottom:14px;"></div>
+    <div class="meta-item">
+      <strong>공식 통계 참고자료 (모델 확률의 근거로 사용하지 않음)</strong>
+      국가데이터처 「2024년 혼인·이혼 통계」: 2024년 혼인 약 22만 2천 건.
+      <a id="officialReference" href="https://mods.go.kr/board.es?mid=a20108010000&amp;bid=11774&amp;act=view&amp;list_no=436185" target="_blank" rel="noopener noreferrer">공식 발표 확인 (온라인)</a>
+      <div class="status">전국 혼인 건수는 개인의 결혼 확률이 아니며, 위 모델 기저율과 조정계수의 출처도 아닙니다. 링크를 직접 열 때만 인터넷에 접속합니다.</div>
+    </div>
 
     <div class="sec-title"><span>시간순 이벤트 (주요 사건 및 상태 변화)</span></div>
     <div id="playbackList" class="status"></div>
@@ -349,8 +363,42 @@
     return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
+  function profileSummary(profile, cohort) {
+    var stage = PFS.config.STAGES.filter(function (s) { return s.id === profile.stage; })[0];
+    var evidence = profile.inputEvidence || {};
+    var metrics = [
+      ['비상금', profile.metrics.savingsMonths, '개월'], ['부채 비율', profile.metrics.debtRatioPct, '%'],
+      ['주간 운동', profile.metrics.exercisePerWeek, '회'], ['준비 강도', profile.metrics.prepIntensity, '/100'],
+      ['만족도', profile.metrics.satisfaction, '/100']
+    ];
+    var missing = metrics.filter(function (m) { return m[1] === null; }).map(function (m) { return m[0]; });
+    var provided = metrics.filter(function (m) { return m[1] !== null; }).map(function (m) { return m[0] + ' ' + m[1] + m[2]; });
+    var flags = [
+      ['연애', 'inRelationship'], ['기혼', 'isMarried'], ['독립 거주', 'livesAlone'],
+      ['면허', 'hasLicense'], ['차량', 'hasCar'], ['대출', 'hasDebt'],
+      ['자가', 'ownsHome'], ['반려동물', 'hasPet']
+    ].map(function (item) { return item[0] + ' ' + (profile.initialFlags[item[1]] ? '예' : '아니오'); });
+    var highlights = (cohort && cohort.axisHighlights || []).map(function (axis) {
+      return axis.axisLabel + ': ' + (axis.item ? axis.item.label + ' ' + axis.item.probabilityPct.toFixed(1) + '% (모델 빈도)' : '표본에서 사건 없음');
+    });
+    return [
+      '나이 ' + profile.age + '세 (' + (evidence.ageSource || '출처 미상') + '), 신분 ' + (stage ? stage.label : profile.stage) + ' (' + (evidence.stageSource || '출처 미상') + ')',
+      '자기소개 키워드로 감지한 분야: ' + (profile.domains.length ? profile.domains.map(function (d) { return d.label; }).join(', ') : '없음'),
+      '직접 입력한 정량값: ' + (provided.length ? provided.join(', ') : '없음'),
+      '입력하지 않은 정량값: ' + (missing.length ? missing.join(', ') : '없음') + '. 관계·건강·재산 등은 자기소개만으로 모두 알 수 없습니다.',
+      '모델 초기 상태 (체크·키워드 또는 기본 가정): ' + flags.join(', ') + '. 미확인 항목의 아니오는 사실 확인이 아닙니다.',
+      '키워드의 맥락과 부정 표현은 잘못 해석될 수 있습니다.',
+      '영역별 모델 전망 (실제 개인 확률 아님): ' + highlights.join(' / ')
+    ];
+  }
+
   function initStaticUI() {
     $('eventTarget').textContent = PFS.config.DEFAULT_SIM.eventCount.toLocaleString('ko-KR');
+    var savedBio = PFS.storage.loadSavedBio();
+    if (savedBio !== null) {
+      $('bio').value = savedBio;
+      $('bioStatus').textContent = '이 브라우저에 저장된 자기소개를 불러왔습니다.';
+    }
     var ivSel = $('interventionSel');
     (PFS.interventions ? PFS.interventions.PRESETS : []).forEach(function (pr) {
       var opt = document.createElement('option');
@@ -477,14 +525,15 @@
       box.innerHTML = '<div class="status">표시할 사건 확률 항목이 없습니다.</div>';
       return;
     }
-    var html = '<table class="tbl"><thead><tr><th>사건</th><th>팩</th><th>영역</th><th>연간 기저율</th><th>기간 내 누적 발생 확률 (' + cohort.cohortRuns.toLocaleString('ko-KR') + '회)</th></tr></thead><tbody>';
+    var html = '<p class="status">아래 수치는 가정한 기저율과 계절성·상태·관계 조건을 적용한 별도 코호트의 빈도입니다. 기저율과 조정계수는 실측 출처가 확인되지 않았으며 개인의 실제 발생 확률로 검증되지 않았습니다. 구간은 시뮬레이션 표본오차만 반영합니다. 사건 로그 생성 방식과 코호트 계산 방식은 서로 다릅니다.</p>';
+    html += '<table class="tbl"><thead><tr><th>사건</th><th>팩</th><th>영역</th><th>가정한 연간 기저율</th><th>모델 빈도 / 표본오차 구간 (' + cohort.cohortRuns.toLocaleString('ko-KR') + '회)</th></tr></thead><tbody>';
     cohort.items.forEach(function (it) {
       var bc = it.tone === 'pos' ? '#34d399' : (it.tone === 'neg' ? '#f87171' : '#fbbf24');
       html += '<tr><td>' + esc(it.label) + '</td><td style="color:#94a3b8;font-size:11px;">' + esc(it.pack || 'core') + '</td>'
         + '<td><span class="ev-badge tone-' + it.tone + '">' + esc(it.axisLabel) + '</span></td>'
-        + '<td>연 ' + it.annualProbPct.toFixed(1) + '%</td>'
+        + '<td>연 ' + it.annualProbPct.toFixed(1) + '% (가정)' + (it.id === 'rl_marriage' ? '<br><span class="status">전국 혼인 건수는 아래 참고자료 참조</span>' : '') + '</td>'
         + '<td><span class="prob-bar-bg"><span class="prob-bar-fg" style="width:' + Math.min(100, it.probabilityPct).toFixed(1) + '%;background:' + bc + ';"></span></span>'
-        + '<strong>' + it.probabilityPct.toFixed(1) + '%</strong> <span style="color:#64748b;font-size:11px;">(' + it.hitCount.toLocaleString('ko-KR') + '건)</span></td></tr>';
+        + '<strong>' + it.probabilityPct.toFixed(1) + '%</strong> <span style="color:#64748b;font-size:11px;">(' + it.hitCount.toLocaleString('ko-KR') + ' / ' + cohort.cohortRuns.toLocaleString('ko-KR') + '회; 95% 표본오차 구간 ' + it.simulationIntervalPct.join('~') + '%)</span></td></tr>';
     });
     box.innerHTML = html + '</tbody></table>';
   }
@@ -614,8 +663,15 @@
     var lines = [
       '[세계선 v4] 기준순위 #' + baseRes.rank.rank.toLocaleString('ko-KR') + ' / ' + baseRes.rank.totalRuns.toLocaleString('ko-KR')
         + ' (상위 ' + baseRes.rank.topPercentile + '%) · 시드 ' + res.worldlineSeed + ' · 점수 ' + Number(res.chosenScore).toFixed(4),
-      sr ? '[선정] 적합도 ' + sr.plausibilityScore + '/100 · 평균 편차 ' + sr.avgZDeviation + 'σ · PRNG ' + sr.prng + (sr.useAntithetic ? ' (대칭변량)' : '') : '',
+      sr ? '[선정] 모델 내부 경로 점수 ' + sr.plausibilityScore + '/100 (현실 검증 아님) · 평균 편차 ' + sr.avgZDeviation + 'σ · PRNG ' + sr.prng + (sr.useAntithetic ? ' (대칭변량)' : '') : '',
       '[상태] ' + evRes.initialState.age + '세 ' + evRes.initialState.stage + ' -> ' + evRes.finalState.age + '세 ' + evRes.finalState.stage,
+      '[모델 설명] 기저율과 조정계수는 출처 미확인 가정이며 실제 개인 확률이 아닙니다. 표본오차 구간은 모델 오류를 포함하지 않습니다.',
+      '[입력과 전망] ' + profileSummary(lastProfile, lastCohort).join('\n'),
+      '[모델 사건 빈도] ' + (lastCohort && lastCohort.items || []).map(function (item) {
+        return item.label + ': ' + item.probabilityPct + '% (' + item.hitCount + '/' + lastCohort.cohortRuns +
+          ', 표본오차 구간 ' + item.simulationIntervalPct.join('~') + '%, 가정 기저율 연 ' + item.annualProbPct + '%)';
+      }).join('\n'),
+      '[공식 참고자료] 국가데이터처 2024년 혼인·이혼 통계: 2024년 혼인 약 22만 2천 건. 모델 입력이나 개인 확률 근거가 아님. ' + $('officialReference').href,
       ''
     ].filter(Boolean);
     evRes.periods.forEach(function (p) {
@@ -677,7 +733,7 @@
       '<div class="meta-item"><strong>상태 변화 (' + esc(baseRes.mode) + ')</strong>' + esc(lastEv.initialState.age + '세 ' + lastEv.initialState.stage + initTags) + ' → ' + esc(lastEv.finalState.age + '세 ' + lastEv.finalState.stage + endTags) + '</div>';
 
     $('reportBox').innerHTML =
-      '<div class="meta-item"><strong>현실 적합도 (Plausibility)</strong><div class="val">' + (sr.plausibilityScore !== undefined ? sr.plausibilityScore + ' / 100' : '-') + '</div></div>' +
+      '<div class="meta-item"><strong>모델 내부 경로 점수 (현실 검증 아님)</strong><div class="val">' + (sr.plausibilityScore !== undefined ? sr.plausibilityScore + ' / 100' : '-') + '</div></div>' +
       '<div class="meta-item"><strong>평균 편차 / 충격</strong><div class="val">' + (sr.avgZDeviation !== undefined ? sr.avgZDeviation + 'σ · ' + sr.selectedShockCount + '회' : '-') + '</div></div>' +
       '<div class="meta-item"><strong>MC-재생 일치 오차</strong><div class="val">' + (sr.scoreConsistencyDelta !== undefined ? sr.scoreConsistencyDelta : '-') + '</div></div>' +
       '<div class="meta-item"><strong>PRNG / 분산감소</strong><div class="val" style="font-size:13px;">' + esc(sr.prng || 'mulberry32') + (sr.useAntithetic ? ' + AV' : '') + '</div></div>';
@@ -703,6 +759,7 @@
 
     renderScenarioButtons();
     renderCohortTable(lastCohort);
+    $('predictionSummary').innerHTML = profileSummary(lastProfile, lastCohort).map(function (line) { return '<div>' + esc(line) + '</div>'; }).join('');
     renderPlaybackPage();
 
     var mode = $('viewMode').value;
@@ -712,7 +769,7 @@
       html = '<div class="year-card">' + list.map(function (ev) {
         var sevMark = ev.severity >= 3 ? '<span class="sev-3">★ 핵심</span>' : '';
         var causalMark = ev.causalFrom ? '<span class="causal-chip">↳ 연쇄(' + esc(ev.causalFrom) + ')</span>' : '';
-        return '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">[' + esc(ev.macroLabel) + ' · 연 ' + (ev.annualProb * 100).toFixed(1) + '%]</span>' + renderPeople(ev) + '</div></div>';
+        return '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">[' + esc(ev.macroLabel) + ' · 가정 기저율 연 ' + (ev.annualProb * 100).toFixed(1) + '%]</span>' + renderPeople(ev) + '</div></div>';
       }).join('') + '</div>';
     } else {
       lastEv.periods.forEach(function (p) {
@@ -723,7 +780,7 @@
         evs.forEach(function (ev) {
           var sevMark = ev.severity >= 3 ? '<span class="sev-3">★ 핵심</span>' : '';
           var causalMark = ev.causalFrom ? '<span class="causal-chip">↳ 연쇄(' + esc(ev.causalFrom) + ')</span>' : '';
-          html += '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">(연 ' + (ev.annualProb * 100).toFixed(1) + '%)</span>' + renderPeople(ev) + '</div></div>';
+          html += '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">(가정 기저율 연 ' + (ev.annualProb * 100).toFixed(1) + '%)</span>' + renderPeople(ev) + '</div></div>';
         });
         html += '</div>';
       });
@@ -842,6 +899,17 @@
   }
 
   $('runBtn').addEventListener('click', function () { execute(false); });
+  $('saveBioBtn').addEventListener('click', function () {
+    if (!$('bio').value.trim()) { $('bioStatus').textContent = '저장할 자기소개를 입력하세요.'; return; }
+    $('bioStatus').textContent = PFS.storage.saveBio($('bio').value)
+      ? '자기소개를 이 브라우저에 저장했습니다. 공용 기기에서는 사용 후 삭제하세요.'
+      : '저장하지 못했습니다. 브라우저 저장 공간과 권한을 확인하세요.';
+  });
+  $('clearBioBtn').addEventListener('click', function () {
+    $('bioStatus').textContent = PFS.storage.clearSavedBio()
+      ? '저장된 자기소개를 삭제했습니다. 현재 입력창은 그대로 유지됩니다.'
+      : '삭제하지 못했습니다. 브라우저 저장 권한을 확인하세요.';
+  });
   $('pagePrev').addEventListener('click', function () { playbackPage--; renderPlaybackPage(); });
   $('pageNext').addEventListener('click', function () { playbackPage++; renderPlaybackPage(); });
   $('cancelBtn').addEventListener('click', function () { if (cancelFn) { cancelFn(); cancelFn = null; $('cancelBtn').style.display = 'none'; $('barWrap').style.display = 'none'; $('status').textContent = '사용자에 의해 중지됨'; $('playbackStatus').textContent += ' · 중지됨'; } });
@@ -934,6 +1002,15 @@
         masterSeed: baseRes.masterSeed, worldlineSeed: lastRes.worldlineSeed, chosenScore: lastRes.chosenScore,
         rank: baseRes.rank, quantiles: baseRes.quantiles, riskMetrics: baseRes.riskMetrics,
         macroOccupancyPct: baseRes.macroOccupancyPct, selectionReport: lastRes.selectionReport, mode: baseRes.mode
+      },
+      evidence: {
+        modelAssumptions: '연간 기저율과 조정계수의 실측 출처 미확인. 코호트 빈도와 표본오차는 실제 개인 확률이나 모델 정확도를 보증하지 않음.',
+        contextReference: {
+          title: '국가데이터처 2024년 혼인·이혼 통계',
+          statistic: '2024년 혼인 약 22만 2천 건',
+          url: $('officialReference').href,
+          usage: '전국 통계 참고자료. 모델 입력이나 개인 확률 근거로 사용하지 않음.'
+        }
       },
       cohort: lastCohort, events: lastEv, playbackEvents: playbackEvents
     }, 'future_log_v4.json');

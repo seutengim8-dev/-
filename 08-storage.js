@@ -7,6 +7,7 @@
   var PRED_KEY = 'pfs_predictions_v4';
   var BOOKMARK_KEY = 'pfs_bookmarks_v4';
   var PACKS_KEY = 'pfs_custom_packs_v4';
+  var BIO_KEY = 'pfs_saved_bio_v4';
   var LEGACY_HIST_KEYS = ['pfs_history_v3', 'pfs_history_v2'];
   var LEGACY_PRED_KEYS = ['pfs_predictions_v3'];
   var MAX_RECORDS = 50;
@@ -68,6 +69,21 @@
   }
 
   function loadHistory() { return readArrayWithMigration(HISTORY_KEY, LEGACY_HIST_KEYS); }
+
+  function loadSavedBio() {
+    if (!canUseStorage()) return null;
+    try { return root.localStorage.getItem(BIO_KEY); } catch (_) { return null; }
+  }
+
+  function saveBio(text) {
+    if (!canUseStorage()) return false;
+    try { root.localStorage.setItem(BIO_KEY, String(text)); return true; } catch (_) { return false; }
+  }
+
+  function clearSavedBio() {
+    if (!canUseStorage()) return false;
+    try { root.localStorage.removeItem(BIO_KEY); return true; } catch (_) { return false; }
+  }
 
   function saveRun(entry) {
     var list = loadHistory();
@@ -310,6 +326,9 @@
     PRED_KEY: PRED_KEY,
     BOOKMARK_KEY: BOOKMARK_KEY,
     PACKS_KEY: PACKS_KEY,
+    loadSavedBio: loadSavedBio,
+    saveBio: saveBio,
+    clearSavedBio: clearSavedBio,
     loadHistory: loadHistory,
     saveRun: saveRun,
     clearHistory: clearHistory,

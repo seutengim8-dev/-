@@ -1116,6 +1116,11 @@
       if (hits[idx] === 0) continue;
       var item = catalog[idx];
       var axisObj = cfg.AXES.filter(function (a) { return a.id === item.axis; })[0] || cfg.AXES[0];
+      var phat = hits[idx] / cohortRuns;
+      var z = 1.96;
+      var denom = 1 + z * z / cohortRuns;
+      var center = (phat + z * z / (2 * cohortRuns)) / denom;
+      var margin = z * Math.sqrt((phat * (1 - phat) + z * z / (4 * cohortRuns)) / cohortRuns) / denom;
       rows.push({
         id: item.id,
         label: item.label || item.id,
@@ -1126,7 +1131,8 @@
         annualProbPct: Number(((item.annualProb || 0.08) * 100).toFixed(1)),
         hitCount: hits[idx],
         probability: Number((hits[idx] / cohortRuns).toFixed(4)),
-        probabilityPct: Number(((hits[idx] * 100) / cohortRuns).toFixed(1))
+        probabilityPct: Number(((hits[idx] * 100) / cohortRuns).toFixed(1)),
+        simulationIntervalPct: [Number((Math.max(0, center - margin) * 100).toFixed(1)), Number((Math.min(1, center + margin) * 100).toFixed(1))]
       });
     }
 
@@ -1139,6 +1145,9 @@
       cohortRuns: cohortRuns,
       horizonYears: Number((horizonSpec.totalDays / 365.25).toFixed(2)),
       totalEligibleTracked: rows.length,
+      axisHighlights: cfg.AXES.map(function (axis) {
+        return { axis: axis.id, axisLabel: axis.label, item: rows.filter(function (row) { return row.axis === axis.id; })[0] || null };
+      }),
       items: rows.slice(0, topN)
     };
   }

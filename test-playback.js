@@ -131,6 +131,38 @@ test('major event selection uses the state at execution time', function () {
   assert.ok(affected, 'event selection did not respond to the current simulated state');
 });
 
+test('profile evidence distinguishes input from fallback assumptions', function () {
+  const missing = PFS.profiler.analyze('');
+  assert.equal(missing.inputEvidence.ageSource, '기본 가정');
+  assert.equal(missing.inputEvidence.stageSource, '나이 기반 가정');
+  assert.equal(missing.metrics.savingsMonths, null);
+  const fromText = PFS.profiler.analyze('29세 개발자');
+  assert.equal(fromText.inputEvidence.ageSource, '자기소개에서 추출');
+  assert.equal(fromText.inputEvidence.stageSource, '자기소개 키워드로 추정');
+  const override = PFS.profiler.analyze('29세 개발자', { age: 31, stage: 'student' });
+  assert.equal(override.inputEvidence.ageSource, '직접 입력');
+  assert.equal(override.inputEvidence.stageSource, '직접 선택');
+  const underage = PFS.profiler.analyze('16세 개발자');
+  assert.equal(underage.inputEvidence.stageSource, '나이 기반 가정');
+});
+
+test('cohort explains simulation counts and sample uncertainty without changing model results', function () {
+  const profile = PFS.profiler.analyze('29세 개발자');
+  const spec = PFS.engine.computeHorizonSpec(new Date(2027, 0, 1), 365);
+  const cohort = PFS.events.estimateEventProbabilities(profile, spec, 123, { cohortRuns: 500, topN: 12 });
+  assert.equal(cohort.axisHighlights.length, 4);
+  for (const item of cohort.items) {
+    assert.ok(item.hitCount > 0 && item.hitCount <= cohort.cohortRuns);
+    assert.equal(item.probabilityPct, Number((100 * item.hitCount / cohort.cohortRuns).toFixed(1)));
+    assert.ok(item.simulationIntervalPct[0] <= item.probabilityPct);
+    assert.ok(item.simulationIntervalPct[1] >= item.probabilityPct);
+    assert.ok(item.simulationIntervalPct[0] >= 0 && item.simulationIntervalPct[1] <= 100);
+  }
+  for (const highlight of cohort.axisHighlights) {
+    if (highlight.item) assert.equal(highlight.item.axis, highlight.axis);
+  }
+});
+
 test('major event state transitions follow chronological order', function () {
   const profile = PFS.profiler.analyze('29세 직장인');
   const spec = PFS.engine.computeHorizonSpec(new Date(2027, 0, 1), 3650);
