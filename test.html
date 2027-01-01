@@ -27,27 +27,28 @@
   <tbody id="tbody"></tbody>
 </table>
 
-<script src="../src/core/01-config.js"></script>
-<script src="../src/core/02-rng.js"></script>
-<script src="../src/core/03-josa.js"></script>
-<script src="../src/logic/04-profiler.js"></script>
-<script src="../src/logic/05-engine.js"></script>
-<script src="../src/logic/06-events.js"></script>
-<script src="../src/logic/07-validator.js"></script>
-<script src="../src/infra/08-storage.js"></script>
-<script src="../src/infra/09-worker.js"></script>
-<script src="../src/data/interventions.js"></script>
-<script src="../src/data/packs/business.pack.js"></script>
-<script src="../src/data/packs/design.pack.js"></script>
-<script src="../src/data/packs/dev.pack.js"></script>
-<script src="../src/data/packs/family.pack.js"></script>
-<script src="../src/data/packs/finance.pack.js"></script>
-<script src="../src/data/packs/health.pack.js"></script>
-<script src="../src/data/packs/jobseek.pack.js"></script>
-<script src="../src/data/packs/moving.pack.js"></script>
-<script src="../src/data/packs/student.pack.js"></script>
-<script src="../src/data/packs/writing.pack.js"></script>
-<script src="../src/data/custom-pack.example.js"></script>
+<script src="01-config.js"></script>
+<script src="02-rng.js"></script>
+<script src="03-josa.js"></script>
+<script src="04-profiler.js"></script>
+<script src="05-engine.js"></script>
+<script src="06-events.js"></script>
+<script src="07-validator.js"></script>
+<script src="08-storage.js"></script>
+<script src="09-worker.js"></script>
+<script src="10-playback.js"></script>
+<script src="interventions.js"></script>
+<script src="business.pack.js"></script>
+<script src="design.pack.js"></script>
+<script src="dev.pack.js"></script>
+<script src="family.pack.js"></script>
+<script src="finance.pack.js"></script>
+<script src="health.pack.js"></script>
+<script src="jobseek.pack.js"></script>
+<script src="moving.pack.js"></script>
+<script src="student.pack.js"></script>
+<script src="writing.pack.js"></script>
+<script src="custom-pack.example.js"></script>
 
 <script>
 (function () {
@@ -179,7 +180,7 @@
       var tmp = [{
         id: 'tmp_test_evt_v4', label: '테스트 이벤트', axis: 'work', tone: 'pos', severity: 1,
         stages: ['worker'], minAge: 18, maxAge: 70, domains: ['general'], annualProb: 0.1,
-        texts: ['테스트 이벤트가 발생했습니다.']
+        text: '테스트 이벤트가 발생했습니다.'
       }];
       PFS.events.registerPool('__tmp_test_v4', tmp);
       assert(PFS.events.listPools().totalActive === before + 1, 'register failed');
@@ -205,14 +206,14 @@
       var schemaOk = PFS.validator.validatePackSchema([{
         id: 'val_ok_1', label: '검증 통과', axis: 'health', tone: 'pos', severity: 1,
         stages: ['worker'], minAge: 20, maxAge: 60, domains: ['general'], annualProb: 0.1,
-        texts: ['규칙적인 운동 루틴을 정착했습니다.']
+        text: '규칙적인 운동 루틴을 정착했습니다.'
       }]);
       assert(schemaOk && schemaOk.ok === true, 'schema check failed');
       var bs = PFS.validator.computeBrierScore([
-        { predicted: 0.8, occurred: 1 },
-        { predicted: 0.2, occurred: 0 },
-        { predicted: 0.6, occurred: 1 },
-        { predicted: 0.3, occurred: 0 }
+        { predictedProb: 0.8, occurred: true },
+        { predictedProb: 0.2, occurred: false },
+        { predictedProb: 0.6, occurred: true },
+        { predictedProb: 0.3, occurred: false }
       ]);
       assert(bs && Number.isFinite(bs.brierScore) && bs.brierScore >= 0 && bs.brierScore < 0.2, 'brier invalid');
       return 'brier=' + bs.brierScore + ', ece=' + bs.ece;

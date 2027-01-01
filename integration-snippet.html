@@ -86,7 +86,8 @@
 <body>
 <div class="wrap">
   <h1>미래 사건 기록 시뮬레이터 v4</h1>
-  <p class="sub" id="catalogSummary">100% 오프라인 · API 키 없음 · 정밀 Cholesky 4축 상관 + CTMC 연속시간 마르코프 거시국면 + Welford 온라인 모멘트 + VaR/CVaR/팬 차트 + 10개 도메인 확장팩 + 인과 체인</p>
+  <p class="sub" id="catalogSummary">100% 오프라인 · API 키 없음</p>
+  <p class="sub">선택된 세계선의 구간 끝값을 유지하며 시간순으로 <span id="eventTarget">80,000</span>개 이벤트를 실행합니다. 주요 생활 사건 외에는 4축 상태의 확률적 변화입니다. 전체 이벤트는 파일로 내보낼 수 있으며 브라우저 기록에는 요약만 저장됩니다.</p>
 
   <div class="panel">
     <label for="bio">자기소개 (성격, 하는 일, 습관, 고민 자유 입력)</label>
@@ -221,14 +222,15 @@
       <button id="abBtn" class="warn" disabled>A/B 개입 비교 (기본 vs 선택)</button>
       <button id="rerunBtn" class="sec" disabled>다른 시드 재실행</button>
       <button id="bmBtn" class="sec" disabled>시나리오 북마크</button>
-      <button id="copyBtn" class="sec" disabled>복사</button>
-      <button id="csvBtn" class="sec" disabled>CSV</button>
-      <button id="txtBtn" class="sec" disabled>TXT</button>
-      <button id="jsonBtn" class="sec" disabled>JSON</button>
+      <button id="copyBtn" class="sec" disabled>전체 이벤트 복사</button>
+      <button id="csvBtn" class="sec" disabled>전체 CSV</button>
+      <button id="txtBtn" class="sec" disabled>전체 TXT</button>
+      <button id="jsonBtn" class="sec" disabled>전체 JSON</button>
     </div>
 
     <div class="bar-wrap" id="barWrap"><div class="bar" id="bar"></div></div>
     <div id="status" class="status">대기 중</div>
+    <div id="playbackStatus" class="status">시간순 이벤트 재생 대기 중</div>
   </div>
 
   <div id="resultPanel" class="panel" style="display:none;">
@@ -270,6 +272,14 @@
     </div>
     <div id="cohortBox" style="margin-bottom:14px;"></div>
 
+    <div class="sec-title"><span>시간순 이벤트 (주요 사건 및 상태 변화)</span></div>
+    <div id="playbackList" class="status"></div>
+    <div class="btns">
+      <button id="pagePrev" class="sec mini">이전</button>
+      <span id="pageStatus" class="status"></span>
+      <button id="pageNext" class="sec mini">다음</button>
+    </div>
+    <div class="sec-title"><span>주요 생활 사건</span></div>
     <div class="pill-row" id="filterRow" style="margin:10px 0;">
       <span class="pill on" data-axis="all">전체</span>
       <span class="pill" data-axis="work">일·학업</span>
@@ -305,33 +315,34 @@
   <p class="disclaimer">※ 브라우저 내부 수치 시뮬레이션(정밀 Cholesky 4축 상관 SDE · CTMC 연속시간 마르코프 거시국면 · 가정 기저율·인과 체인 기반)으로 생성한 가상 사건 로그이며 실제 미래 예언이나 투자·의료 조언이 아닙니다.</p>
 </div>
 
-<script src="../src/core/01-config.js"></script>
-<script src="../src/core/02-rng.js"></script>
-<script src="../src/core/03-josa.js"></script>
-<script src="../src/logic/04-profiler.js"></script>
-<script src="../src/logic/05-engine.js"></script>
-<script src="../src/logic/06-events.js"></script>
-<script src="../src/logic/07-validator.js"></script>
-<script src="../src/infra/08-storage.js"></script>
-<script src="../src/infra/09-worker.js"></script>
-<script src="../src/data/interventions.js"></script>
-<script src="../src/data/packs/dev.pack.js"></script>
-<script src="../src/data/packs/design.pack.js"></script>
-<script src="../src/data/packs/business.pack.js"></script>
-<script src="../src/data/packs/student.pack.js"></script>
-<script src="../src/data/packs/jobseek.pack.js"></script>
-<script src="../src/data/packs/finance.pack.js"></script>
-<script src="../src/data/packs/health.pack.js"></script>
-<script src="../src/data/packs/writing.pack.js"></script>
-<script src="../src/data/packs/moving.pack.js"></script>
-<script src="../src/data/packs/family.pack.js"></script>
-<script src="../src/data/custom-pack.example.js"></script>
+<script src="01-config.js"></script>
+<script src="02-rng.js"></script>
+<script src="03-josa.js"></script>
+<script src="04-profiler.js"></script>
+<script src="05-engine.js"></script>
+<script src="06-events.js"></script>
+<script src="07-validator.js"></script>
+<script src="08-storage.js"></script>
+<script src="09-worker.js"></script>
+<script src="10-playback.js"></script>
+<script src="interventions.js"></script>
+<script src="dev.pack.js"></script>
+<script src="design.pack.js"></script>
+<script src="business.pack.js"></script>
+<script src="student.pack.js"></script>
+<script src="jobseek.pack.js"></script>
+<script src="finance.pack.js"></script>
+<script src="health.pack.js"></script>
+<script src="writing.pack.js"></script>
+<script src="moving.pack.js"></script>
+<script src="family.pack.js"></script>
+<script src="custom-pack.example.js"></script>
 
 <script>
 (function () {
   'use strict';
   var lastRes = null, baseRes = null, lastEv = null, lastProfile = null, lastSpec = null, lastCohort = null, lastRunId = null;
-  var lastText = '', activeAxis = 'all', activeScenario = 'base', cancelFn = null;
+  var lastText = '', activeAxis = 'all', activeScenario = 'base', cancelFn = null, playbackEvents = null, playbackPage = 0;
   var $ = function (id) { return document.getElementById(id); };
 
   function esc(s) {
@@ -339,6 +350,7 @@
   }
 
   function initStaticUI() {
+    $('eventTarget').textContent = PFS.config.DEFAULT_SIM.eventCount.toLocaleString('ko-KR');
     var ivSel = $('interventionSel');
     (PFS.interventions ? PFS.interventions.PRESETS : []).forEach(function (pr) {
       var opt = document.createElement('option');
@@ -359,7 +371,7 @@
 
   function renderPackToggles() {
     var info = PFS.events.listPools();
-    $('catalogSummary').textContent = '100% 오프라인 · 코어 ' + info.totalCatalog + '개 + 확장팩 ' + info.pluginEntries + '개 = 총 ' + info.totalActive + '개 사건 · 인과 체인 ' + info.causalLinkCount + '개';
+    $('catalogSummary').textContent = '100% 오프라인 · 코어 ' + info.totalCatalog + '종 + 확장팩 ' + info.pluginEntries + '종 = 총 ' + info.totalActive + '종의 생활 사건 유형 · 인과 체인 ' + info.causalLinkCount + '개';
     var box = $('packToggles');
     box.innerHTML = '';
     info.packNames.forEach(function (name) {
@@ -505,8 +517,54 @@
       nextMeta.selectionReport = Object.assign({}, baseRes.selectionReport, { plausibilityScore: baseRes.scenarioSeeds[scKey].plausibility });
     }
     lastRes = nextMeta;
-    lastEv = PFS.events.buildEventsForWorldline(lastProfile, wl, { enabledPacks: getEnabledPacks(), intervention: iv });
-    render();
+    startPlayback(lastProfile, wl, getEnabledPacks(), iv, function () { render(); });
+  }
+
+  function startPlayback(profile, worldline, enabledPacks, intervention, onDone) {
+    if (cancelFn) cancelFn();
+    playbackEvents = null;
+    $('resultPanel').style.display = 'none';
+    $('cancelBtn').style.display = 'inline-block';
+    $('barWrap').style.display = 'block';
+    $('bar').style.width = '0%';
+    ['abBtn', 'rerunBtn', 'bmBtn', 'copyBtn', 'csvBtn', 'txtBtn', 'jsonBtn', 'savePredBtn'].forEach(function (id) { $(id).disabled = true; });
+    try {
+      var stream = PFS.events.createEventStream(profile, worldline, { enabledPacks: enabledPacks, intervention: intervention });
+      cancelFn = PFS.playback.run(stream, worldline, profile.initialState, lastSpec.startDate, lastSpec.endDate, {
+        latent: profile.latent,
+        prng: $('prngKind').value,
+        intervention: intervention,
+        onProgress: function (done, total, timestamp, event, majorCount) {
+          $('bar').style.width = (done * 100 / total).toFixed(1) + '%';
+          $('playbackStatus').textContent = '시간순 재생 ' + done.toLocaleString('ko-KR') + ' / ' + total.toLocaleString('ko-KR')
+            + ' · 가상 시간 ' + new Date(timestamp).toLocaleString('ko-KR') + ' · 주요 사건 ' + majorCount + '건'
+            + ' · 현재 4축 ' + event.values.map(function (v) { return v.toFixed(2); }).join(' / ');
+        },
+        onDone: function (events, generated) {
+          cancelFn = null;
+          playbackEvents = events;
+          playbackPage = 0;
+          lastEv = generated;
+          $('cancelBtn').style.display = 'none';
+          $('barWrap').style.display = 'none';
+          $('playbackStatus').textContent += ' · 완료 (주요 사건 ' + generated.events.length.toLocaleString('ko-KR')
+            + '건, 나머지 상태 변화)';
+          onDone();
+          ['abBtn', 'rerunBtn', 'bmBtn', 'copyBtn', 'csvBtn', 'txtBtn', 'jsonBtn', 'savePredBtn'].forEach(function (id) { $(id).disabled = false; });
+        },
+        onError: function (err) {
+          cancelFn = null;
+          $('cancelBtn').style.display = 'none';
+          $('barWrap').style.display = 'none';
+          $('playbackStatus').textContent = '이벤트 재생 실패: ' + err.message;
+        }
+      });
+    } catch (err) {
+      cancelFn = null;
+      $('cancelBtn').style.display = 'none';
+      $('barWrap').style.display = 'none';
+      $('playbackStatus').textContent = '이벤트 재생 실패: ' + err.message;
+    }
   }
 
   function renderBrierPanel() {
@@ -567,8 +625,29 @@
       });
       lines.push('');
     });
-    return lines.join('
-').trim();
+    return lines.join('\n').trim();
+  }
+
+  function buildFullText() {
+    return lastText + '\n\n[시간순 이벤트 · 상태 변화는 생활 사건이 아님]\n' + playbackEvents.map(function (ev) {
+      return new Date(ev.timestamp).toISOString() + ' [' + (ev.type === 'major' ? '주요 사건' : '상태 변화') + '] '
+        + ev.text + ' · 4축 상태 ' + ev.values.map(function (v) { return v.toFixed(4); }).join(', ');
+    }).join('\n');
+  }
+
+  function renderPlaybackPage() {
+    if (!playbackEvents) return;
+    var size = 50;
+    var pages = Math.ceil(playbackEvents.length / size);
+    playbackPage = Math.max(0, Math.min(pages - 1, playbackPage));
+    $('playbackList').innerHTML = playbackEvents.slice(playbackPage * size, (playbackPage + 1) * size).map(function (ev) {
+      return '<div class="ev-row"><div class="ev-date">' + esc(new Date(ev.timestamp).toLocaleString('ko-KR')) +
+        '</div><div>' + (ev.type === 'major' ? '주요 사건' : '상태 변화') + '</div><div>' + esc(ev.text) +
+        ' · 4축 상태 ' + esc(ev.values.map(function (v) { return v.toFixed(2); }).join(' / ')) + '</div></div>';
+    }).join('');
+    $('pageStatus').textContent = (playbackPage + 1).toLocaleString('ko-KR') + ' / ' + pages.toLocaleString('ko-KR');
+    $('pagePrev').disabled = playbackPage === 0;
+    $('pageNext').disabled = playbackPage === pages - 1;
   }
 
   function render() {
@@ -617,6 +696,7 @@
 
     renderScenarioButtons();
     renderCohortTable(lastCohort);
+    renderPlaybackPage();
 
     var mode = $('viewMode').value;
     var html = '';
@@ -643,7 +723,7 @@
     }
     $('timelineOut').innerHTML = html;
     lastText = buildPlainText(lastRes, lastEv);
-    $('status').textContent = '완료 · 사건 ' + lastEv.events.length + '건 · 품질검증 ' + (vEv.ok ? '통과' : '오류 ' + vEv.errors.length) + ' · 날짜중복 ' + vEv.warnings.length + ' · 엔진검증 ' + (vSim.ok ? '통과' : '오류 ' + vSim.errors.length);
+    $('status').textContent = '완료 · 주요 생활 사건 ' + lastEv.events.length + '건 · 품질검증 ' + (vEv.ok ? '통과' : '오류 ' + vEv.errors.length) + ' · 날짜중복 ' + vEv.warnings.length + ' · 엔진검증 ' + (vSim.ok ? '통과' : '오류 ' + vSim.errors.length);
   }
 
   function readProfile() {
@@ -671,6 +751,11 @@
 
   function execute(forceRandomSeed) {
     if (cancelFn) { cancelFn(); cancelFn = null; }
+    playbackEvents = null;
+    lastEv = null;
+    $('resultPanel').style.display = 'none';
+    ['abBtn', 'rerunBtn', 'bmBtn', 'copyBtn', 'csvBtn', 'txtBtn', 'jsonBtn', 'savePredBtn'].forEach(function (id) { $(id).disabled = true; });
+    $('playbackStatus').textContent = '시간순 이벤트 재생 대기 중';
     var bundle = readProfile();
     var pCheck = PFS.validator.validateProfile(bundle.adjusted);
     if (!pCheck.ok) { $('status').textContent = '입력 오류: ' + pCheck.errors.join(', '); return; }
@@ -702,27 +787,25 @@
         $('status').textContent = '진행 중... ' + pct.toFixed(1) + '% (' + done.toLocaleString('ko-KR') + ' / ' + total.toLocaleString('ko-KR') + ')';
       },
       function (res) {
-        cancelFn = null;
-        $('cancelBtn').style.display = 'none';
-        $('bar').style.width = '100%';
-        setTimeout(function () { $('barWrap').style.display = 'none'; }, 300);
-
         lastProfile = bundle.adjusted; lastSpec = spec; baseRes = res; lastRes = res; activeScenario = 'base';
-        lastEv = PFS.events.buildEventsForWorldline(bundle.adjusted, res.worldline, { enabledPacks: enabledPacks, intervention: bundle.intervention });
         lastCohort = PFS.events.estimateEventProbabilities(bundle.adjusted, spec, res.masterSeed, {
           cohortRuns: Number($('cohortRuns').value) || 4000, topN: 12,
           enabledPacks: enabledPacks, intervention: bundle.intervention
         });
-        lastRunId = PFS.storage.saveRun({
-          worldlineSeed: res.worldlineSeed, masterSeed: res.masterSeed, totalRuns: res.rank.totalRuns,
-          horizonDays: spec.totalDays, selectionMode: $('selectionMode').value,
-          plausibilityScore: res.selectionReport ? res.selectionReport.plausibilityScore : null,
-          modeDensityPct: res.histogram ? res.histogram.modeDensityPct : null,
-          quantiles: res.quantiles, riskMetrics: res.riskMetrics, rank: res.rank,
-          summaryText: lastEv.events[0] ? lastEv.events[0].line : ''
+        cancelFn = null;
+        startPlayback(bundle.adjusted, res.worldline, enabledPacks, bundle.intervention, function () {
+          lastRunId = PFS.storage.saveRun({
+            worldlineSeed: res.worldlineSeed, masterSeed: res.masterSeed, totalRuns: res.rank.totalRuns,
+            eventCount: playbackEvents.length,
+            horizonDays: spec.totalDays, selectionMode: $('selectionMode').value,
+            plausibilityScore: res.selectionReport ? res.selectionReport.plausibilityScore : null,
+            modeDensityPct: res.histogram ? res.histogram.modeDensityPct : null,
+            quantiles: res.quantiles, riskMetrics: res.riskMetrics, rank: res.rank,
+            summaryText: lastEv.events[0] ? lastEv.events[0].line : ''
+          });
+          render();
+          if (!lastRunId) $('status').textContent += ' · 실행 기록 저장 실패';
         });
-        render();
-        ['abBtn', 'rerunBtn', 'bmBtn', 'copyBtn', 'csvBtn', 'txtBtn', 'jsonBtn', 'savePredBtn'].forEach(function (id) { $(id).disabled = false; });
       }
     );
   }
@@ -752,7 +835,9 @@
   }
 
   $('runBtn').addEventListener('click', function () { execute(false); });
-  $('cancelBtn').addEventListener('click', function () { if (cancelFn) { cancelFn(); cancelFn = null; $('cancelBtn').style.display = 'none'; $('barWrap').style.display = 'none'; $('status').textContent = '사용자에 의해 중지됨'; } });
+  $('pagePrev').addEventListener('click', function () { playbackPage--; renderPlaybackPage(); });
+  $('pageNext').addEventListener('click', function () { playbackPage++; renderPlaybackPage(); });
+  $('cancelBtn').addEventListener('click', function () { if (cancelFn) { cancelFn(); cancelFn = null; $('cancelBtn').style.display = 'none'; $('barWrap').style.display = 'none'; $('status').textContent = '사용자에 의해 중지됨'; $('playbackStatus').textContent += ' · 중지됨'; } });
   $('rerunBtn').addEventListener('click', function () { execute(true); });
   $('abBtn').addEventListener('click', runABCompare);
   $('viewMode').addEventListener('change', render);
@@ -829,11 +914,11 @@
     reader.readAsText(file, 'utf-8');
   });
   $('copyBtn').addEventListener('click', function () {
-    if (!lastText) return;
-    PFS.storage.copyText(lastText).then(function (ok) { $('status').textContent = ok ? '복사 완료' : '복사 실패'; });
+    if (!lastText || !playbackEvents) return;
+    PFS.storage.copyText(buildFullText()).then(function (ok) { $('status').textContent = ok ? '복사 완료' : '복사 실패'; });
   });
-  $('csvBtn').addEventListener('click', function () { if (lastEv) PFS.storage.downloadEventsCSV(lastEv.events, 'future_events_v4.csv'); });
-  $('txtBtn').addEventListener('click', function () { if (lastText) PFS.storage.downloadText(lastText, 'future_events_v4.txt'); });
+  $('csvBtn').addEventListener('click', function () { if (playbackEvents) PFS.storage.downloadEventsCSV(playbackEvents, 'future_events_v4.csv'); });
+  $('txtBtn').addEventListener('click', function () { if (lastText && playbackEvents) PFS.storage.downloadText(buildFullText(), 'future_events_v4.txt'); });
   $('jsonBtn').addEventListener('click', function () {
     if (!lastRes || !lastEv) return;
     PFS.storage.downloadJSON({
@@ -843,7 +928,7 @@
         rank: baseRes.rank, quantiles: baseRes.quantiles, riskMetrics: baseRes.riskMetrics,
         macroOccupancyPct: baseRes.macroOccupancyPct, selectionReport: lastRes.selectionReport, mode: baseRes.mode
       },
-      cohort: lastCohort, events: lastEv
+      cohort: lastCohort, events: lastEv, playbackEvents: playbackEvents
     }, 'future_log_v4.json');
   });
 

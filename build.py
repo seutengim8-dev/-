@@ -13,9 +13,9 @@ EXCLUDE_NAMES = {'__pycache__', '.DS_Store', 'Thumbs.db'}
 EXCLUDE_SUFFIXES = {'.pyc', '.pyo', '.tmp'}
 
 DEFAULT_TARGETS = [
-    ('examples/integration-snippet.html', 'dist/parallel_future_simulator-v4.html'),
-    ('examples/event-pack-editor.html', 'dist/event-pack-editor-v4.html'),
-    ('examples/tuning-studio.html', 'dist/tuning-studio-v4.html'),
+    ('integration-snippet.html', 'parallel_future_simulator-v4.html'),
+    ('event-pack-editor.html', 'event-pack-editor-v4.html'),
+    ('tuning-studio.html', 'tuning-studio-v4.html'),
 ]
 
 
@@ -30,6 +30,8 @@ def build_single_html(template_path: Path, out_path: Path) -> None:
             return match.group(0)
         target = (base_dir / rel).resolve()
         if not target.is_file():
+            target = ROOT / Path(rel).name
+        if not target.is_file():
             raise FileNotFoundError(f'CSS 없음: {target}')
         css = target.read_text(encoding='utf-8')
         stats.append(('CSS', rel, len(css.encode('utf-8'))))
@@ -40,6 +42,8 @@ def build_single_html(template_path: Path, out_path: Path) -> None:
         if rel.startswith(('http://', 'https://', '//')):
             return match.group(0)
         target = (base_dir / rel).resolve()
+        if not target.is_file():
+            target = ROOT / Path(rel).name
         if not target.is_file():
             raise FileNotFoundError(f'JS 없음: {target}')
         js = re.sub(r'</script', r'<\\/script', target.read_text(encoding='utf-8'), flags=re.I)
@@ -59,7 +63,11 @@ def build_single_html(template_path: Path, out_path: Path) -> None:
 
 
 def build_zip(zip_path: Path) -> None:
-    include_items = ['src', 'examples', 'tests', 'tools', 'dist', 'build.py', 'README.md']
+    include_items = [p.name for p in ROOT.glob('*.js')] + [
+        'integration-snippet.html', 'event-pack-editor.html', 'tuning-studio.html',
+        'parallel_future_simulator-v4.html', 'event-pack-editor-v4.html', 'tuning-studio-v4.html',
+        'test.html', 'test-ui.html', 'build.py', 'README.md',
+    ]
     arc_prefix = ROOT.name
     zip_path.parent.mkdir(parents=True, exist_ok=True)
     count = 0
@@ -85,8 +93,9 @@ def build_zip(zip_path: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description='PFS v4 단일 HTML 번들러 및 ZIP 패키저')
     parser.add_argument('--zip', dest='zip_out', default='', help='생성할 ZIP 경로 (예: ../pfs_support_pack-v4.zip)')
+    parser.add_argument('--simulator-only', action='store_true', help='시뮬레이터만 빌드')
     args = parser.parse_args()
-    for tpl, out in DEFAULT_TARGETS:
+    for tpl, out in DEFAULT_TARGETS[:1] if args.simulator_only else DEFAULT_TARGETS:
         build_single_html(ROOT / tpl, ROOT / out)
     if args.zip_out:
         build_zip(Path(args.zip_out))
