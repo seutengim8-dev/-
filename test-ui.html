@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head><meta charset="utf-8"><title>시뮬레이터 UI 테스트</title></head>
+<body data-test-result="pending">
+<iframe id="app" src="parallel_future_simulator-v4.html"></iframe>
+<pre id="result">실행 중</pre>
+<script>
+(function () {
+  var output = document.getElementById('result');
+  var frame = document.getElementById('app');
+  function finish(ok, message) {
+    document.body.dataset.testResult = ok ? 'pass' : 'fail';
+    output.textContent = message;
+  }
+  frame.onload = function () {
+    try {
+      var win = frame.contentWindow;
+      var doc = frame.contentDocument;
+      win.Worker = undefined;
+      var runs = doc.getElementById('runs');
+      var option = doc.createElement('option');
+      option.value = '1000';
+      runs.appendChild(option);
+      runs.value = '1000';
+      doc.getElementById('days').value = '30';
+      doc.getElementById('cohortRuns').value = '2000';
+      doc.getElementById('seed').value = '12345';
+      doc.getElementById('runBtn').click();
+      var checks = 0;
+      var timer = setInterval(function () {
+        checks++;
+        var status = doc.getElementById('playbackStatus').textContent;
+        output.textContent = status;
+        if (status.indexOf('실패') !== -1) {
+          clearInterval(timer);
+          finish(false, status);
+        } else if (status.indexOf(' · 완료') !== -1) {
+          clearInterval(timer);
+          var page = doc.getElementById('pageStatus').textContent;
+          var rows = doc.querySelectorAll('#playbackList .ev-row').length;
+          doc.getElementById('pageNext').click();
+          var nextPage = doc.getElementById('pageStatus').textContent;
+          var ok = status.indexOf('80,000 / 80,000') !== -1 && rows === 50 &&
+            page.indexOf('1 / ') === 0 && nextPage.indexOf('2 / ') === 0 &&
+            !doc.getElementById('jsonBtn').disabled;
+          if (!ok) {
+            finish(false, status + ' · ' + page + ' → ' + nextPage + ' · rows=' + rows);
+            return;
+          }
+          var captured;
+          win.Blob = function (parts) {
+            this.text = function () { return Promise.resolve(parts.join('')); };
+          };
+          win.URL.createObjectURL = function (blob) { captured = blob; return 'blob:test'; };
+          win.URL.revokeObjectURL = function () {};
+          win.HTMLAnchorElement.prototype.click = function () {};
+          doc.getElementById('jsonBtn').click();
+          captured.text().then(function (text) {
+            var data = JSON.parse(text);
+            if (data.playbackEvents.length !== 80000) throw new Error('JSON 이벤트 개수 불일치');
+            doc.getElementById('csvBtn').click();
+            return captured.text();
+          }).then(function (csv) {
+            var lines = csv.split('\r\n').length;
+            finish(lines === 80001, status + ' · JSON 80,000건 · CSV ' + (lines - 1) + '건 · ' + page + ' → ' + nextPage);
+          }).catch(function (error) { finish(false, String(error)); });
+        } else if (checks > 1200) {
+          clearInterval(timer);
+          finish(false, '시간 초과: ' + status + ' / ' + doc.getElementById('status').textContent);
+        }
+      }, 50);
+    } catch (error) {
+      finish(false, String(error));
+    }
+  };
+})();
+</script>
+</body>
+</html>

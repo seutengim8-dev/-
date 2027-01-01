@@ -306,6 +306,7 @@
 
   var DEFAULT_SIM = {
     totalRuns: 1000000,
+    eventCount: 80000,
     chunkSize: 40000,
     substepsPerYear: 12,
     substepsPerMonth: 4,

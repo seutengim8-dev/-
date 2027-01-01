@@ -86,7 +86,8 @@
 <body>
 <div class="wrap">
   <h1>미래 사건 기록 시뮬레이터 v4</h1>
-  <p class="sub" id="catalogSummary">100% 오프라인 · API 키 없음 · 정밀 Cholesky 4축 상관 + CTMC 연속시간 마르코프 거시국면 + Welford 온라인 모멘트 + VaR/CVaR/팬 차트 + 10개 도메인 확장팩 + 인과 체인</p>
+  <p class="sub" id="catalogSummary">100% 오프라인 · API 키 없음</p>
+  <p class="sub">선택된 세계선의 구간 끝값을 유지하며 시간순으로 <span id="eventTarget">80,000</span>개 이벤트를 실행합니다. 주요 생활 사건 외에는 4축 상태의 확률적 변화입니다. 전체 이벤트는 파일로 내보낼 수 있으며 브라우저 기록에는 요약만 저장됩니다.</p>
 
   <div class="panel">
     <label for="bio">자기소개 (성격, 하는 일, 습관, 고민 자유 입력)</label>
@@ -221,14 +222,15 @@
       <button id="abBtn" class="warn" disabled>A/B 개입 비교 (기본 vs 선택)</button>
       <button id="rerunBtn" class="sec" disabled>다른 시드 재실행</button>
       <button id="bmBtn" class="sec" disabled>시나리오 북마크</button>
-      <button id="copyBtn" class="sec" disabled>복사</button>
-      <button id="csvBtn" class="sec" disabled>CSV</button>
-      <button id="txtBtn" class="sec" disabled>TXT</button>
-      <button id="jsonBtn" class="sec" disabled>JSON</button>
+      <button id="copyBtn" class="sec" disabled>전체 이벤트 복사</button>
+      <button id="csvBtn" class="sec" disabled>전체 CSV</button>
+      <button id="txtBtn" class="sec" disabled>전체 TXT</button>
+      <button id="jsonBtn" class="sec" disabled>전체 JSON</button>
     </div>
 
     <div class="bar-wrap" id="barWrap"><div class="bar" id="bar"></div></div>
     <div id="status" class="status">대기 중</div>
+    <div id="playbackStatus" class="status">시간순 이벤트 재생 대기 중</div>
   </div>
 
   <div id="resultPanel" class="panel" style="display:none;">
@@ -270,6 +272,14 @@
     </div>
     <div id="cohortBox" style="margin-bottom:14px;"></div>
 
+    <div class="sec-title"><span>시간순 이벤트 (주요 사건 및 상태 변화)</span></div>
+    <div id="playbackList" class="status"></div>
+    <div class="btns">
+      <button id="pagePrev" class="sec mini">이전</button>
+      <span id="pageStatus" class="status"></span>
+      <button id="pageNext" class="sec mini">다음</button>
+    </div>
+    <div class="sec-title"><span>주요 생활 사건</span></div>
     <div class="pill-row" id="filterRow" style="margin:10px 0;">
       <span class="pill on" data-axis="all">전체</span>
       <span class="pill" data-axis="work">일·학업</span>
@@ -306,7 +316,7 @@
 </div>
 
 <script>
-/* ../src/core/01-config.js */
+/* 01-config.js */
 (function (root) {
   'use strict';
 
@@ -615,6 +625,7 @@
 
   var DEFAULT_SIM = {
     totalRuns: 1000000,
+    eventCount: 80000,
     chunkSize: 40000,
     substepsPerYear: 12,
     substepsPerMonth: 4,
@@ -737,7 +748,7 @@
 
 </script>
 <script>
-/* ../src/core/02-rng.js */
+/* 02-rng.js */
 (function (root) {
   'use strict';
 
@@ -893,7 +904,7 @@
 
 </script>
 <script>
-/* ../src/core/03-josa.js */
+/* 03-josa.js */
 (function (root) {
   'use strict';
 
@@ -1031,7 +1042,7 @@
 
 </script>
 <script>
-/* ../src/logic/04-profiler.js */
+/* 04-profiler.js */
 (function (root) {
   'use strict';
 
@@ -1429,7 +1440,7 @@
 
 </script>
 <script>
-/* ../src/logic/05-engine.js */
+/* 05-engine.js */
 (function (root) {
   'use strict';
 
@@ -2503,7 +2514,7 @@
 
 </script>
 <script>
-/* ../src/logic/06-events.js */
+/* 06-events.js */
 (function (root) {
   'use strict';
 
@@ -3198,7 +3209,13 @@
     return '[' + macroLabel + '] ' + axisLabel + ' 중심의 ' + toneWord + ' (' + items.length + '건)';
   }
 
-  function buildEventsForWorldline(profile, worldline, opts) {
+  function targetCountForPeriod(snap) {
+    return snap.resolution === 'year'
+      ? (snap.severity >= 3 ? 4 : 3)
+      : (snap.resolution === 'month' ? (snap.severity >= 2 ? 2 : 1) : 1);
+  }
+
+  function* generateEventsForWorldline(profile, worldline, opts) {
     var o = opts || {};
     var catalog = getActiveCatalog(o.enabledPacks);
     var links = listCausalLinks();
@@ -3243,9 +3260,7 @@
         state.isStudent = true;
       }
 
-      var targetCount = snap.resolution === 'year'
-        ? (snap.severity >= 3 ? 4 : 3)
-        : (snap.resolution === 'month' ? (snap.severity >= 2 ? 2 : 1) : 1);
+      var targetCount = targetCountForPeriod(snap);
 
       var axisIdx = snap.dominantAxisIndex;
       var targetAxis = (cfg.AXES[axisIdx] || cfg.AXES[0]).id;
@@ -3253,18 +3268,31 @@
       var macroId = snap.macroId || 'normal';
       var macroLabel = snap.macroLabel || '평년 보합';
       var items = [];
+      var eventDates = [];
+      for (var dateIdx = 0; dateIdx < targetCount; dateIdx++) {
+        eventDates.push(pickUniqueDateInMonths(rng, snap.startDate, snap.endDate, usedMonthDays, null));
+      }
+      eventDates.sort(function (a, b) { return a.getTime() - b.getTime(); });
 
       for (var k = 0; k < targetCount; k++) {
+        var eventDate = eventDates[k];
+        var currentValues = yield { timestamp: eventDate.getTime() };
+        curAge = age + Math.max(0, eventDate.getFullYear() - startYear);
+        if (stage === 'teen' && curAge >= 20) {
+          stage = 'student';
+          state.isTeen = false;
+          state.isStudent = true;
+        }
         var candidates = [];
         for (var c = 0; c < catalog.length; c++) {
           var ev = catalog[c];
           if (!matchesConditions(ev, state, stage, curAge, domainKeys, i, permanentlyUsedIds, tagLastPeriod, idLastPeriod)) continue;
           if (ev.allowedMonths && ev.allowedMonths.length) {
-            if (seasonalDayFraction(snap.startDate, snap.endDate, ev.allowedMonths) <= 0) continue;
+            if (ev.allowedMonths.indexOf(eventDate.getMonth() + 1) === -1) continue;
           }
           candidates.push(ev);
         }
-        if (!candidates.length) break;
+        if (!candidates.length) { yield null; continue; }
 
         var weights = [];
         var totalW = 0;
@@ -3285,7 +3313,7 @@
             if (domHit) w *= 2.8;
           }
           w *= macroHazardMultiplier(ce, macroId);
-          w *= sdeStateHazardMultiplier(ce, snap.values);
+          w *= sdeStateHazardMultiplier(ce, currentValues || snap.values);
           var cInfo = causalMultiplierFor(ce.id, i, idLastPeriod, links);
           w *= cInfo.mult;
           if (intervention && intervention.eventProbMulByAxis && Number.isFinite(intervention.eventProbMulByAxis[ce.axis])) {
@@ -3317,7 +3345,7 @@
             break;
           }
         }
-        if (!chosen) break;
+        if (!chosen) { yield null; continue; }
 
         if (chosen.once === true) {
           permanentlyUsedIds[chosen.id] = true;
@@ -3327,6 +3355,7 @@
         usedTexts[evText] = true;
         if (chosen.tag) tagLastPeriod[chosen.tag] = i;
 
+        var stageBeforeEvent = stage;
         if (chosen.effects) {
           for (var ek in chosen.effects) {
             if (ek === 'nextStage') stage = chosen.effects.nextStage;
@@ -3334,7 +3363,6 @@
           }
         }
 
-        var eventDate = pickUniqueDateInMonths(rng, snap.startDate, snap.endDate, usedMonthDays, chosen.allowedMonths);
         var dateLabel = josa.formatDateKo(eventDate);
         var axisObj = cfg.AXES.filter(function (a) { return a.id === chosen.axis; })[0] || cfg.AXES[0];
         var occNum = idOccCount[chosen.id];
@@ -3351,6 +3379,7 @@
           date: dateLabel,
           monthDayKey: josa.formatMonthDayKey(eventDate),
           ageAtEvent: curAge,
+          stageBeforeEvent: stageBeforeEvent,
           stageAtEvent: stage,
           axis: chosen.axis,
           axisLabel: axisObj.label,
@@ -3364,6 +3393,7 @@
         };
         items.push(evRecord);
         flatEvents.push(evRecord);
+        yield evRecord;
       }
 
       items.sort(function (a, b) { return a.timestamp - b.timestamp; });
@@ -3404,6 +3434,22 @@
       periods: periodsOut,
       events: flatEvents
     };
+  }
+
+  function createEventStream(profile, worldline, opts) {
+    return {
+      iterator: generateEventsForWorldline(profile, worldline, opts),
+      totalCandidates: worldline.timeline.reduce(function (sum, snap) {
+        return sum + targetCountForPeriod(snap);
+      }, 0)
+    };
+  }
+
+  function buildEventsForWorldline(profile, worldline, opts) {
+    var iterator = createEventStream(profile, worldline, opts).iterator;
+    var step;
+    do { step = iterator.next(); } while (!step.done);
+    return step.value;
   }
 
   // Resolution-invariant CTMC + seasonality-aware + causal-linked + SDE-coupled cohort probability estimator
@@ -3573,6 +3619,7 @@
     getCatalogSnapshot: getCatalogSnapshot,
     exportPackJSON: exportPackJSON,
     buildEventsForWorldline: buildEventsForWorldline,
+    createEventStream: createEventStream,
     estimateEventProbabilities: estimateEventProbabilities,
     seasonalDayFraction: seasonalDayFraction
   });
@@ -3580,7 +3627,7 @@
 
 </script>
 <script>
-/* ../src/logic/07-validator.js */
+/* 07-validator.js */
 (function (root) {
   'use strict';
 
@@ -3927,7 +3974,7 @@
 
 </script>
 <script>
-/* ../src/infra/08-storage.js */
+/* 08-storage.js */
 (function (root) {
   'use strict';
 
@@ -4007,6 +4054,7 @@
       worldlineSeed: entry.worldlineSeed,
       masterSeed: entry.masterSeed,
       totalRuns: entry.totalRuns,
+      eventCount: entry.eventCount,
       horizonDays: entry.horizonDays,
       selectionMode: entry.selectionMode || 'most_realistic',
       plausibilityScore: entry.plausibilityScore !== undefined ? entry.plausibilityScore : null,
@@ -4195,15 +4243,15 @@
   }
 
   function downloadEventsCSV(events, filename) {
-    var header = ['인스턴스ID', '날짜', '영역', '성향', '중요도', '거시국면', '연간기저율(%)', '팩', '인과선행', '사건내용'];
+    var header = ['인스턴스ID', '종류', '시각(ISO)', '날짜', '영역', '성향', '중요도', '거시국면', '연간기저율(%)', '팩', '인과선행', '사건내용', '4축 상태', '4축 변화량'];
     var lines = [header.map(escapeCsvCell).join(',')];
     for (var i = 0; i < events.length; i++) {
       var ev = events[i];
       var probPct = ev.annualProb !== undefined ? (ev.annualProb * 100).toFixed(1) : '';
       lines.push([
-        ev.instanceId || ev.id || '', ev.date || '', ev.axisLabel || '', ev.tone || '',
-        ev.severity || '', ev.macroLabel || '', probPct, ev.pack || 'core',
-        ev.causalFrom || '', ev.text || ''
+        ev.instanceId || ev.id || '', ev.type || 'major', Number.isFinite(ev.timestamp) ? new Date(ev.timestamp).toISOString() : '', ev.date || '', ev.axisLabel || '', ev.tone || '',
+        ev.severity || '', ev.macroLabel || '', probPct, ev.pack || (ev.type === 'state' ? '' : 'core'),
+        ev.causalFrom || '', ev.text || '', ev.values ? ev.values.join(', ') : '', ev.delta ? ev.delta.join(', ') : ''
       ].map(escapeCsvCell).join(','));
     }
     var csv = '\ufeff' + lines.join('\r\n');
@@ -4264,7 +4312,7 @@
 
 </script>
 <script>
-/* ../src/infra/09-worker.js */
+/* 09-worker.js */
 (function (root) {
   'use strict';
 
@@ -4561,7 +4609,171 @@
 
 </script>
 <script>
-/* ../src/data/interventions.js */
+/* 10-playback.js */
+(function (root) {
+  'use strict';
+
+  var PFS = root.PFS = root.PFS || {};
+  var EVENT_COUNT = PFS.config.DEFAULT_SIM.eventCount;
+
+  function run(stream, worldline, initialState, startDate, endDate, callbacks) {
+    var handlers = callbacks || {};
+    var start = startDate.getTime();
+    var end = endDate.getTime();
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start ||
+        !stream || !stream.iterator || !Number.isInteger(stream.totalCandidates) ||
+        stream.totalCandidates < 0 || stream.totalCandidates > EVENT_COUNT ||
+        !worldline || !Array.isArray(worldline.timeline) || !worldline.timeline.length ||
+        !Array.isArray(initialState) || initialState.length !== 4 ||
+        !initialState.every(Number.isFinite) || !handlers.latent ||
+        !Number.isFinite(handlers.latent.volatility) || !Number.isFinite(worldline.worldlineSeed)) {
+      throw new Error('유효하지 않은 시뮬레이션 기간 또는 사건 스트림입니다.');
+    }
+    var periodVolatility = [];
+    var interventionVol = handlers.intervention && Number.isFinite(handlers.intervention.volMul)
+      ? handlers.intervention.volMul : 1;
+    for (var p = 0; p < worldline.timeline.length; p++) {
+      var snapshot = worldline.timeline[p];
+      if (!(snapshot.startDate instanceof Date) || !Number.isFinite(snapshot.startDate.getTime()) ||
+          !Array.isArray(snapshot.values) || snapshot.values.length !== 4 || !snapshot.values.every(Number.isFinite) ||
+          (p === 0 && snapshot.startDate.getTime() !== start) ||
+          (p > 0 && snapshot.startDate.getTime() <= worldline.timeline[p - 1].startDate.getTime()) ||
+          snapshot.startDate.getTime() >= end) {
+        throw new Error('유효하지 않은 세계선 구간입니다.');
+      }
+      var macro = PFS.config.MACRO_REGIMES.filter(function (item) { return item.id === snapshot.macroId; })[0];
+      periodVolatility.push((0.075 + handlers.latent.volatility * 0.21) * (macro ? macro.volMul : 1) * interventionVol);
+    }
+
+    var events = [];
+    var index = 0;
+    var majorCount = 0;
+    var remaining = stream.totalCandidates;
+    var nextTime = null;
+    var nextSlot = null;
+    var lastSlot = -1;
+    var lastScheduledTime = start;
+    var lastTime = start;
+    var periodIndex = 0;
+    var state = initialState.slice();
+    var rng = PFS.rng.createPrng(PFS.rng.mixSeed(worldline.worldlineSeed, 0x7f4a7c15), handlers.prng);
+    var normal = PFS.rng.createNormal(rng, worldline.signFlip);
+    var chol = PFS.config.CORR_CHOLESKY;
+    var result = null;
+    var cancelled = false;
+    var timer = null;
+
+    function advanceTo(timestamp) {
+      while (lastTime < timestamp) {
+        var period = worldline.timeline[periodIndex];
+        var periodEnd = periodIndex + 1 < worldline.timeline.length
+          ? worldline.timeline[periodIndex + 1].startDate.getTime() : end;
+        var nextTime = Math.min(timestamp, periodEnd);
+        var fraction = (nextTime - lastTime) / (periodEnd - lastTime);
+        var years = (nextTime - lastTime) / (86400000 * 365.25);
+        var scale = periodVolatility[periodIndex] * Math.sqrt(years * (1 - fraction));
+        var z = scale ? [normal(), normal(), normal(), normal()] : [0, 0, 0, 0];
+        for (var axis = 0; axis < 4; axis++) {
+          var noise = 0;
+          for (var j = 0; j <= axis; j++) noise += chol[axis][j] * z[j];
+          state[axis] += (period.values[axis] - state[axis]) * fraction + scale * noise;
+          state[axis] = Math.max(-6, Math.min(6, state[axis]));
+        }
+        lastTime = nextTime;
+        if (lastTime === periodEnd && periodIndex + 1 < worldline.timeline.length) periodIndex++;
+      }
+    }
+
+    function scheduleNext() {
+      var scheduled = stream.iterator.next();
+      if (scheduled.done) {
+        if (remaining !== 0) throw new Error('사건 스트림이 예정보다 일찍 종료되었습니다.');
+        result = scheduled.value;
+        nextTime = null;
+        return;
+      }
+      var time = scheduled.value && scheduled.value.timestamp;
+      if (!remaining || !Number.isFinite(time) || time < lastScheduledTime || time >= end) {
+        throw new Error('주요 사건의 시간이 시뮬레이션 기간을 벗어나거나 순서가 잘못되었습니다.');
+      }
+      nextTime = time;
+      nextSlot = Math.min(
+        Math.max(lastSlot + 1, Math.floor((time - start) / (end - start) * EVENT_COUNT)),
+        EVENT_COUNT - remaining
+      );
+      lastSlot = nextSlot;
+      lastScheduledTime = time;
+    }
+
+    function tick() {
+      if (cancelled) return;
+      try {
+        var limit = Math.min(EVENT_COUNT, index + 500);
+        while (index < limit) {
+          var ev = null;
+          var previousState = state.slice();
+          if (nextTime !== null && nextSlot === index) {
+            advanceTo(nextTime);
+            var generated = stream.iterator.next(state.slice());
+            if (generated.done || (generated.value && generated.value.timestamp !== nextTime)) {
+              throw new Error('사건 스트림의 실행 결과가 예정된 시각과 다릅니다.');
+            }
+            if (generated.value) {
+              ev = Object.assign({ type: 'major' }, generated.value);
+              majorCount++;
+            }
+            remaining--;
+            scheduleNext();
+          }
+          if (!ev) {
+            var timestamp = start + Math.floor((end - start) * (index + 1) / EVENT_COUNT);
+            timestamp = Math.min(end - 1, timestamp);
+            if (nextTime !== null) timestamp = Math.min(timestamp, nextTime);
+            timestamp = Math.max(lastTime, timestamp);
+            advanceTo(timestamp);
+            ev = {
+              type: 'state',
+              instanceId: 'state#' + (index + 1),
+              timestamp: timestamp,
+              date: PFS.josa.formatDateKo(new Date(timestamp)),
+              text: '4축 상태 변화'
+            };
+          }
+          ev.values = state.slice();
+          ev.delta = state.map(function (value, axis) { return value - previousState[axis]; });
+          events.push(ev);
+          index++;
+        }
+        if (handlers.onProgress) handlers.onProgress(index, EVENT_COUNT, lastTime, events[events.length - 1], majorCount);
+        if (cancelled) return;
+        if (index < EVENT_COUNT) {
+          timer = root.setTimeout(tick, 0);
+        } else {
+          if (nextTime !== null || !result) throw new Error('주요 사건 스트림이 완료되지 않았습니다.');
+          if (handlers.onDone) handlers.onDone(events, result);
+        }
+      } catch (error) {
+        cancelled = true;
+        if (handlers.onError) handlers.onError(error);
+        else throw error;
+      }
+    }
+
+    scheduleNext();
+    timer = root.setTimeout(tick, 0);
+    return function () {
+      cancelled = true;
+      if (timer !== null) root.clearTimeout(timer);
+      if (typeof stream.iterator.return === 'function') stream.iterator.return();
+    };
+  }
+
+  PFS.playback = Object.freeze({ run: run });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* interventions.js */
 (function (root) {
   'use strict';
   var PFS = root.PFS = root.PFS || {};
@@ -4644,7 +4856,7 @@
 
 </script>
 <script>
-/* ../src/data/packs/dev.pack.js */
+/* dev.pack.js */
 (function (root) {
   'use strict';
   var PFS = root.PFS = root.PFS || {};
@@ -4665,7 +4877,7 @@
 
 </script>
 <script>
-/* ../src/data/packs/design.pack.js */
+/* design.pack.js */
 (function (root) {
   'use strict';
   var PFS = root.PFS = root.PFS || {};
@@ -4686,7 +4898,7 @@
 
 </script>
 <script>
-/* ../src/data/packs/business.pack.js */
+/* business.pack.js */
 (function (root) {
   'use strict';
   var PFS = root.PFS = root.PFS || {};
@@ -4707,7 +4919,7 @@
 
 </script>
 <script>
-/* ../src/data/packs/student.pack.js */
+/* student.pack.js */
 (function (root) {
   'use strict';
   var PFS = root.PFS = root.PFS || {};
@@ -4728,7 +4940,7 @@
 
 </script>
 <script>
-/* ../src/data/packs/jobseek.pack.js */
+/* jobseek.pack.js */
 (function (root) {
   'use strict';
   var PFS = root.PFS = root.PFS || {};
@@ -4749,7 +4961,7 @@
 
 </script>
 <script>
-/* ../src/data/packs/finance.pack.js */
+/* finance.pack.js */
 (function (root) {
   'use strict';
   var PFS = root.PFS = root.PFS || {};
@@ -4770,7 +4982,7 @@
 
 </script>
 <script>
-/* ../src/data/packs/health.pack.js */
+/* health.pack.js */
 (function (root) {
   'use strict';
   var PFS = root.PFS = root.PFS || {};
@@ -4791,7 +5003,7 @@
 
 </script>
 <script>
-/* ../src/data/packs/writing.pack.js */
+/* writing.pack.js */
 (function (root) {
   'use strict';
   var PFS = root.PFS = root.PFS || {};
@@ -4812,7 +5024,7 @@
 
 </script>
 <script>
-/* ../src/data/packs/moving.pack.js */
+/* moving.pack.js */
 (function (root) {
   'use strict';
   var PFS = root.PFS = root.PFS || {};
@@ -4833,7 +5045,7 @@
 
 </script>
 <script>
-/* ../src/data/packs/family.pack.js */
+/* family.pack.js */
 (function (root) {
   'use strict';
   var PFS = root.PFS = root.PFS || {};
@@ -4854,7 +5066,7 @@
 
 </script>
 <script>
-/* ../src/data/custom-pack.example.js */
+/* custom-pack.example.js */
 (function (root) {
   'use strict';
   var PFS = root.PFS = root.PFS || {};
@@ -4888,7 +5100,7 @@
 (function () {
   'use strict';
   var lastRes = null, baseRes = null, lastEv = null, lastProfile = null, lastSpec = null, lastCohort = null, lastRunId = null;
-  var lastText = '', activeAxis = 'all', activeScenario = 'base', cancelFn = null;
+  var lastText = '', activeAxis = 'all', activeScenario = 'base', cancelFn = null, playbackEvents = null, playbackPage = 0;
   var $ = function (id) { return document.getElementById(id); };
 
   function esc(s) {
@@ -4896,6 +5108,7 @@
   }
 
   function initStaticUI() {
+    $('eventTarget').textContent = PFS.config.DEFAULT_SIM.eventCount.toLocaleString('ko-KR');
     var ivSel = $('interventionSel');
     (PFS.interventions ? PFS.interventions.PRESETS : []).forEach(function (pr) {
       var opt = document.createElement('option');
@@ -4916,7 +5129,7 @@
 
   function renderPackToggles() {
     var info = PFS.events.listPools();
-    $('catalogSummary').textContent = '100% 오프라인 · 코어 ' + info.totalCatalog + '개 + 확장팩 ' + info.pluginEntries + '개 = 총 ' + info.totalActive + '개 사건 · 인과 체인 ' + info.causalLinkCount + '개';
+    $('catalogSummary').textContent = '100% 오프라인 · 코어 ' + info.totalCatalog + '종 + 확장팩 ' + info.pluginEntries + '종 = 총 ' + info.totalActive + '종의 생활 사건 유형 · 인과 체인 ' + info.causalLinkCount + '개';
     var box = $('packToggles');
     box.innerHTML = '';
     info.packNames.forEach(function (name) {
@@ -5062,8 +5275,54 @@
       nextMeta.selectionReport = Object.assign({}, baseRes.selectionReport, { plausibilityScore: baseRes.scenarioSeeds[scKey].plausibility });
     }
     lastRes = nextMeta;
-    lastEv = PFS.events.buildEventsForWorldline(lastProfile, wl, { enabledPacks: getEnabledPacks(), intervention: iv });
-    render();
+    startPlayback(lastProfile, wl, getEnabledPacks(), iv, function () { render(); });
+  }
+
+  function startPlayback(profile, worldline, enabledPacks, intervention, onDone) {
+    if (cancelFn) cancelFn();
+    playbackEvents = null;
+    $('resultPanel').style.display = 'none';
+    $('cancelBtn').style.display = 'inline-block';
+    $('barWrap').style.display = 'block';
+    $('bar').style.width = '0%';
+    ['abBtn', 'rerunBtn', 'bmBtn', 'copyBtn', 'csvBtn', 'txtBtn', 'jsonBtn', 'savePredBtn'].forEach(function (id) { $(id).disabled = true; });
+    try {
+      var stream = PFS.events.createEventStream(profile, worldline, { enabledPacks: enabledPacks, intervention: intervention });
+      cancelFn = PFS.playback.run(stream, worldline, profile.initialState, lastSpec.startDate, lastSpec.endDate, {
+        latent: profile.latent,
+        prng: $('prngKind').value,
+        intervention: intervention,
+        onProgress: function (done, total, timestamp, event, majorCount) {
+          $('bar').style.width = (done * 100 / total).toFixed(1) + '%';
+          $('playbackStatus').textContent = '시간순 재생 ' + done.toLocaleString('ko-KR') + ' / ' + total.toLocaleString('ko-KR')
+            + ' · 가상 시간 ' + new Date(timestamp).toLocaleString('ko-KR') + ' · 주요 사건 ' + majorCount + '건'
+            + ' · 현재 4축 ' + event.values.map(function (v) { return v.toFixed(2); }).join(' / ');
+        },
+        onDone: function (events, generated) {
+          cancelFn = null;
+          playbackEvents = events;
+          playbackPage = 0;
+          lastEv = generated;
+          $('cancelBtn').style.display = 'none';
+          $('barWrap').style.display = 'none';
+          $('playbackStatus').textContent += ' · 완료 (주요 사건 ' + generated.events.length.toLocaleString('ko-KR')
+            + '건, 나머지 상태 변화)';
+          onDone();
+          ['abBtn', 'rerunBtn', 'bmBtn', 'copyBtn', 'csvBtn', 'txtBtn', 'jsonBtn', 'savePredBtn'].forEach(function (id) { $(id).disabled = false; });
+        },
+        onError: function (err) {
+          cancelFn = null;
+          $('cancelBtn').style.display = 'none';
+          $('barWrap').style.display = 'none';
+          $('playbackStatus').textContent = '이벤트 재생 실패: ' + err.message;
+        }
+      });
+    } catch (err) {
+      cancelFn = null;
+      $('cancelBtn').style.display = 'none';
+      $('barWrap').style.display = 'none';
+      $('playbackStatus').textContent = '이벤트 재생 실패: ' + err.message;
+    }
   }
 
   function renderBrierPanel() {
@@ -5124,8 +5383,29 @@
       });
       lines.push('');
     });
-    return lines.join('
-').trim();
+    return lines.join('\n').trim();
+  }
+
+  function buildFullText() {
+    return lastText + '\n\n[시간순 이벤트 · 상태 변화는 생활 사건이 아님]\n' + playbackEvents.map(function (ev) {
+      return new Date(ev.timestamp).toISOString() + ' [' + (ev.type === 'major' ? '주요 사건' : '상태 변화') + '] '
+        + ev.text + ' · 4축 상태 ' + ev.values.map(function (v) { return v.toFixed(4); }).join(', ');
+    }).join('\n');
+  }
+
+  function renderPlaybackPage() {
+    if (!playbackEvents) return;
+    var size = 50;
+    var pages = Math.ceil(playbackEvents.length / size);
+    playbackPage = Math.max(0, Math.min(pages - 1, playbackPage));
+    $('playbackList').innerHTML = playbackEvents.slice(playbackPage * size, (playbackPage + 1) * size).map(function (ev) {
+      return '<div class="ev-row"><div class="ev-date">' + esc(new Date(ev.timestamp).toLocaleString('ko-KR')) +
+        '</div><div>' + (ev.type === 'major' ? '주요 사건' : '상태 변화') + '</div><div>' + esc(ev.text) +
+        ' · 4축 상태 ' + esc(ev.values.map(function (v) { return v.toFixed(2); }).join(' / ')) + '</div></div>';
+    }).join('');
+    $('pageStatus').textContent = (playbackPage + 1).toLocaleString('ko-KR') + ' / ' + pages.toLocaleString('ko-KR');
+    $('pagePrev').disabled = playbackPage === 0;
+    $('pageNext').disabled = playbackPage === pages - 1;
   }
 
   function render() {
@@ -5174,6 +5454,7 @@
 
     renderScenarioButtons();
     renderCohortTable(lastCohort);
+    renderPlaybackPage();
 
     var mode = $('viewMode').value;
     var html = '';
@@ -5200,7 +5481,7 @@
     }
     $('timelineOut').innerHTML = html;
     lastText = buildPlainText(lastRes, lastEv);
-    $('status').textContent = '완료 · 사건 ' + lastEv.events.length + '건 · 품질검증 ' + (vEv.ok ? '통과' : '오류 ' + vEv.errors.length) + ' · 날짜중복 ' + vEv.warnings.length + ' · 엔진검증 ' + (vSim.ok ? '통과' : '오류 ' + vSim.errors.length);
+    $('status').textContent = '완료 · 주요 생활 사건 ' + lastEv.events.length + '건 · 품질검증 ' + (vEv.ok ? '통과' : '오류 ' + vEv.errors.length) + ' · 날짜중복 ' + vEv.warnings.length + ' · 엔진검증 ' + (vSim.ok ? '통과' : '오류 ' + vSim.errors.length);
   }
 
   function readProfile() {
@@ -5228,6 +5509,11 @@
 
   function execute(forceRandomSeed) {
     if (cancelFn) { cancelFn(); cancelFn = null; }
+    playbackEvents = null;
+    lastEv = null;
+    $('resultPanel').style.display = 'none';
+    ['abBtn', 'rerunBtn', 'bmBtn', 'copyBtn', 'csvBtn', 'txtBtn', 'jsonBtn', 'savePredBtn'].forEach(function (id) { $(id).disabled = true; });
+    $('playbackStatus').textContent = '시간순 이벤트 재생 대기 중';
     var bundle = readProfile();
     var pCheck = PFS.validator.validateProfile(bundle.adjusted);
     if (!pCheck.ok) { $('status').textContent = '입력 오류: ' + pCheck.errors.join(', '); return; }
@@ -5259,27 +5545,25 @@
         $('status').textContent = '진행 중... ' + pct.toFixed(1) + '% (' + done.toLocaleString('ko-KR') + ' / ' + total.toLocaleString('ko-KR') + ')';
       },
       function (res) {
-        cancelFn = null;
-        $('cancelBtn').style.display = 'none';
-        $('bar').style.width = '100%';
-        setTimeout(function () { $('barWrap').style.display = 'none'; }, 300);
-
         lastProfile = bundle.adjusted; lastSpec = spec; baseRes = res; lastRes = res; activeScenario = 'base';
-        lastEv = PFS.events.buildEventsForWorldline(bundle.adjusted, res.worldline, { enabledPacks: enabledPacks, intervention: bundle.intervention });
         lastCohort = PFS.events.estimateEventProbabilities(bundle.adjusted, spec, res.masterSeed, {
           cohortRuns: Number($('cohortRuns').value) || 4000, topN: 12,
           enabledPacks: enabledPacks, intervention: bundle.intervention
         });
-        lastRunId = PFS.storage.saveRun({
-          worldlineSeed: res.worldlineSeed, masterSeed: res.masterSeed, totalRuns: res.rank.totalRuns,
-          horizonDays: spec.totalDays, selectionMode: $('selectionMode').value,
-          plausibilityScore: res.selectionReport ? res.selectionReport.plausibilityScore : null,
-          modeDensityPct: res.histogram ? res.histogram.modeDensityPct : null,
-          quantiles: res.quantiles, riskMetrics: res.riskMetrics, rank: res.rank,
-          summaryText: lastEv.events[0] ? lastEv.events[0].line : ''
+        cancelFn = null;
+        startPlayback(bundle.adjusted, res.worldline, enabledPacks, bundle.intervention, function () {
+          lastRunId = PFS.storage.saveRun({
+            worldlineSeed: res.worldlineSeed, masterSeed: res.masterSeed, totalRuns: res.rank.totalRuns,
+            eventCount: playbackEvents.length,
+            horizonDays: spec.totalDays, selectionMode: $('selectionMode').value,
+            plausibilityScore: res.selectionReport ? res.selectionReport.plausibilityScore : null,
+            modeDensityPct: res.histogram ? res.histogram.modeDensityPct : null,
+            quantiles: res.quantiles, riskMetrics: res.riskMetrics, rank: res.rank,
+            summaryText: lastEv.events[0] ? lastEv.events[0].line : ''
+          });
+          render();
+          if (!lastRunId) $('status').textContent += ' · 실행 기록 저장 실패';
         });
-        render();
-        ['abBtn', 'rerunBtn', 'bmBtn', 'copyBtn', 'csvBtn', 'txtBtn', 'jsonBtn', 'savePredBtn'].forEach(function (id) { $(id).disabled = false; });
       }
     );
   }
@@ -5309,7 +5593,9 @@
   }
 
   $('runBtn').addEventListener('click', function () { execute(false); });
-  $('cancelBtn').addEventListener('click', function () { if (cancelFn) { cancelFn(); cancelFn = null; $('cancelBtn').style.display = 'none'; $('barWrap').style.display = 'none'; $('status').textContent = '사용자에 의해 중지됨'; } });
+  $('pagePrev').addEventListener('click', function () { playbackPage--; renderPlaybackPage(); });
+  $('pageNext').addEventListener('click', function () { playbackPage++; renderPlaybackPage(); });
+  $('cancelBtn').addEventListener('click', function () { if (cancelFn) { cancelFn(); cancelFn = null; $('cancelBtn').style.display = 'none'; $('barWrap').style.display = 'none'; $('status').textContent = '사용자에 의해 중지됨'; $('playbackStatus').textContent += ' · 중지됨'; } });
   $('rerunBtn').addEventListener('click', function () { execute(true); });
   $('abBtn').addEventListener('click', runABCompare);
   $('viewMode').addEventListener('change', render);
@@ -5386,11 +5672,11 @@
     reader.readAsText(file, 'utf-8');
   });
   $('copyBtn').addEventListener('click', function () {
-    if (!lastText) return;
-    PFS.storage.copyText(lastText).then(function (ok) { $('status').textContent = ok ? '복사 완료' : '복사 실패'; });
+    if (!lastText || !playbackEvents) return;
+    PFS.storage.copyText(buildFullText()).then(function (ok) { $('status').textContent = ok ? '복사 완료' : '복사 실패'; });
   });
-  $('csvBtn').addEventListener('click', function () { if (lastEv) PFS.storage.downloadEventsCSV(lastEv.events, 'future_events_v4.csv'); });
-  $('txtBtn').addEventListener('click', function () { if (lastText) PFS.storage.downloadText(lastText, 'future_events_v4.txt'); });
+  $('csvBtn').addEventListener('click', function () { if (playbackEvents) PFS.storage.downloadEventsCSV(playbackEvents, 'future_events_v4.csv'); });
+  $('txtBtn').addEventListener('click', function () { if (lastText && playbackEvents) PFS.storage.downloadText(buildFullText(), 'future_events_v4.txt'); });
   $('jsonBtn').addEventListener('click', function () {
     if (!lastRes || !lastEv) return;
     PFS.storage.downloadJSON({
@@ -5400,7 +5686,7 @@
         rank: baseRes.rank, quantiles: baseRes.quantiles, riskMetrics: baseRes.riskMetrics,
         macroOccupancyPct: baseRes.macroOccupancyPct, selectionReport: lastRes.selectionReport, mode: baseRes.mode
       },
-      cohort: lastCohort, events: lastEv
+      cohort: lastCohort, events: lastEv, playbackEvents: playbackEvents
     }, 'future_log_v4.json');
   });
 

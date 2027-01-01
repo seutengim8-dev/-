@@ -692,7 +692,13 @@
     return '[' + macroLabel + '] ' + axisLabel + ' 중심의 ' + toneWord + ' (' + items.length + '건)';
   }
 
-  function buildEventsForWorldline(profile, worldline, opts) {
+  function targetCountForPeriod(snap) {
+    return snap.resolution === 'year'
+      ? (snap.severity >= 3 ? 4 : 3)
+      : (snap.resolution === 'month' ? (snap.severity >= 2 ? 2 : 1) : 1);
+  }
+
+  function* generateEventsForWorldline(profile, worldline, opts) {
     var o = opts || {};
     var catalog = getActiveCatalog(o.enabledPacks);
     var links = listCausalLinks();
@@ -737,9 +743,7 @@
         state.isStudent = true;
       }
 
-      var targetCount = snap.resolution === 'year'
-        ? (snap.severity >= 3 ? 4 : 3)
-        : (snap.resolution === 'month' ? (snap.severity >= 2 ? 2 : 1) : 1);
+      var targetCount = targetCountForPeriod(snap);
 
       var axisIdx = snap.dominantAxisIndex;
       var targetAxis = (cfg.AXES[axisIdx] || cfg.AXES[0]).id;
@@ -747,18 +751,31 @@
       var macroId = snap.macroId || 'normal';
       var macroLabel = snap.macroLabel || '평년 보합';
       var items = [];
+      var eventDates = [];
+      for (var dateIdx = 0; dateIdx < targetCount; dateIdx++) {
+        eventDates.push(pickUniqueDateInMonths(rng, snap.startDate, snap.endDate, usedMonthDays, null));
+      }
+      eventDates.sort(function (a, b) { return a.getTime() - b.getTime(); });
 
       for (var k = 0; k < targetCount; k++) {
+        var eventDate = eventDates[k];
+        var currentValues = yield { timestamp: eventDate.getTime() };
+        curAge = age + Math.max(0, eventDate.getFullYear() - startYear);
+        if (stage === 'teen' && curAge >= 20) {
+          stage = 'student';
+          state.isTeen = false;
+          state.isStudent = true;
+        }
         var candidates = [];
         for (var c = 0; c < catalog.length; c++) {
           var ev = catalog[c];
           if (!matchesConditions(ev, state, stage, curAge, domainKeys, i, permanentlyUsedIds, tagLastPeriod, idLastPeriod)) continue;
           if (ev.allowedMonths && ev.allowedMonths.length) {
-            if (seasonalDayFraction(snap.startDate, snap.endDate, ev.allowedMonths) <= 0) continue;
+            if (ev.allowedMonths.indexOf(eventDate.getMonth() + 1) === -1) continue;
           }
           candidates.push(ev);
         }
-        if (!candidates.length) break;
+        if (!candidates.length) { yield null; continue; }
 
         var weights = [];
         var totalW = 0;
@@ -779,7 +796,7 @@
             if (domHit) w *= 2.8;
           }
           w *= macroHazardMultiplier(ce, macroId);
-          w *= sdeStateHazardMultiplier(ce, snap.values);
+          w *= sdeStateHazardMultiplier(ce, currentValues || snap.values);
           var cInfo = causalMultiplierFor(ce.id, i, idLastPeriod, links);
           w *= cInfo.mult;
           if (intervention && intervention.eventProbMulByAxis && Number.isFinite(intervention.eventProbMulByAxis[ce.axis])) {
@@ -811,7 +828,7 @@
             break;
           }
         }
-        if (!chosen) break;
+        if (!chosen) { yield null; continue; }
 
         if (chosen.once === true) {
           permanentlyUsedIds[chosen.id] = true;
@@ -821,6 +838,7 @@
         usedTexts[evText] = true;
         if (chosen.tag) tagLastPeriod[chosen.tag] = i;
 
+        var stageBeforeEvent = stage;
         if (chosen.effects) {
           for (var ek in chosen.effects) {
             if (ek === 'nextStage') stage = chosen.effects.nextStage;
@@ -828,7 +846,6 @@
           }
         }
 
-        var eventDate = pickUniqueDateInMonths(rng, snap.startDate, snap.endDate, usedMonthDays, chosen.allowedMonths);
         var dateLabel = josa.formatDateKo(eventDate);
         var axisObj = cfg.AXES.filter(function (a) { return a.id === chosen.axis; })[0] || cfg.AXES[0];
         var occNum = idOccCount[chosen.id];
@@ -845,6 +862,7 @@
           date: dateLabel,
           monthDayKey: josa.formatMonthDayKey(eventDate),
           ageAtEvent: curAge,
+          stageBeforeEvent: stageBeforeEvent,
           stageAtEvent: stage,
           axis: chosen.axis,
           axisLabel: axisObj.label,
@@ -858,6 +876,7 @@
         };
         items.push(evRecord);
         flatEvents.push(evRecord);
+        yield evRecord;
       }
 
       items.sort(function (a, b) { return a.timestamp - b.timestamp; });
@@ -898,6 +917,22 @@
       periods: periodsOut,
       events: flatEvents
     };
+  }
+
+  function createEventStream(profile, worldline, opts) {
+    return {
+      iterator: generateEventsForWorldline(profile, worldline, opts),
+      totalCandidates: worldline.timeline.reduce(function (sum, snap) {
+        return sum + targetCountForPeriod(snap);
+      }, 0)
+    };
+  }
+
+  function buildEventsForWorldline(profile, worldline, opts) {
+    var iterator = createEventStream(profile, worldline, opts).iterator;
+    var step;
+    do { step = iterator.next(); } while (!step.done);
+    return step.value;
   }
 
   // Resolution-invariant CTMC + seasonality-aware + causal-linked + SDE-coupled cohort probability estimator
@@ -1067,6 +1102,7 @@
     getCatalogSnapshot: getCatalogSnapshot,
     exportPackJSON: exportPackJSON,
     buildEventsForWorldline: buildEventsForWorldline,
+    createEventStream: createEventStream,
     estimateEventProbabilities: estimateEventProbabilities,
     seasonalDayFraction: seasonalDayFraction
   });
