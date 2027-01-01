@@ -112,7 +112,7 @@
         <input id="targetMajor" type="text" maxlength="100" placeholder="예: 희망 학과 이름" />
       </div>
     </div>
-    <div class="status">합격 사건이 발생한 경우에만 선택된 경로에 표시합니다. 비운 항목은 가상으로 설정하며, 학교별 합격 예측이나 학과 개설 여부를 확인하지 않습니다. 이 입력란은 자동 저장하지 않습니다.</div>
+    <div class="status">합격 사건이 발생하면 입력한 목표를 사용합니다. 비운 항목은 한국대학교육협의회 대학·학과 자료에서 시드로 선택하며, 자료에 없는 입력은 확인되지 않았다고 표시합니다. 이 입력란은 자동 저장하지 않습니다.</div>
 
     <div class="grid-4">
       <div>
@@ -333,7 +333,11 @@
 
     <div class="sec-title"><span>선택된 경로 상세 정리</span></div>
     <div id="detailSummary" class="meta-item"></div>
-    <p class="status">아래는 한 가상 경로의 기록입니다. 대학·학과와 사건 내용은 현실의 합격이나 미래를 보장하지 않습니다.</p>
+    <p class="status">한 가상 경로의 기록입니다. 실제 대학·학과 자료는 과거 기준이며, 현재 모집 여부나 개인의 합격 가능성을 보장하지 않습니다.</p>
+    <div class="meta-item"><strong>대학·학과 자료</strong>
+      <span id="universityDataInfo"></span>
+      <a href="https://www.data.go.kr/data/15107737/standard.do" target="_blank" rel="noopener noreferrer">공공데이터포털 원본 확인 (온라인)</a>
+    </div>
 
     <div class="sec-title"><span>나와 주변 인물의 가상 상태</span></div>
     <div id="worldSummary" class="meta-item"></div>
@@ -404,6 +408,8 @@
 <script src="03-josa.js"></script>
 <script src="04-profiler.js"></script>
 <script src="05-engine.js"></script>
+<script src="university-data.js"></script>
+<script src="13-university.js"></script>
 <script src="06-events.js"></script>
 <script src="07-validator.js"></script>
 <script src="08-storage.js"></script>
@@ -523,7 +529,7 @@
       '대학 목표: ' + (profile.educationGoal
         ? (profile.educationGoal.school ? profile.educationGoal.school + ' (' + profile.educationGoal.schoolSource + ')' : '학교 미입력') + ' · ' +
           (profile.educationGoal.major ? profile.educationGoal.major + ' (' + profile.educationGoal.majorSource + ')' : '학과 미입력')
-        : '미입력 · 합격 사건 발생 시에만 가상 학교와 학과 설정'),
+        : '미입력 · 합격 사건 발생 시에만 실제 대학·학과 자료에서 선택'),
       profile.sibling ? '형제자매 사건 대상: ' + profile.sibling.relation + ', 현재 ' + profile.sibling.age + '세 (' + profile.sibling.source + ')' :
         '형제자매 나이 미확인: 형제자매 결혼 사건은 생성하지 않습니다.',
       '자기소개 키워드로 감지한 분야: ' + (profile.domains.length ? profile.domains.map(function (d) { return d.label; }).join(', ') : '없음'),
@@ -542,6 +548,11 @@
   }
 
   function initStaticUI() {
+    $('universityDataInfo').textContent = '한국대학교육협의회 ' + PFS.universityData.year + '년 학과 자료 · 기준일 ' +
+      PFS.universityData.sourceDates.join(' ~ ') + ' · ' + PFS.universityData.schoolCount + '개 학교, ' +
+      PFS.universityData.recordCount.toLocaleString('ko-KR') + '개 학교·학과·지역 조합. ' +
+      (PFS.universityData.possiblyTruncated ? '원본 제공 건수 제한으로 일부 자료가 빠졌을 수 있습니다. ' : '') +
+      '실제 모집 여부는 대학별 최신 요강에서 확인하세요. ';
     $('eventTarget').textContent = PFS.config.DEFAULT_SIM.eventCount.toLocaleString('ko-KR');
     var savedBio = PFS.storage.loadSavedBio();
     if (savedBio !== null) {
@@ -830,6 +841,8 @@
         return item.label + ': ' + item.probabilityPct + '% (' + item.hitCount + '/' + lastCohort.cohortRuns +
           ', 표본오차 구간 ' + item.simulationIntervalPct.join('~') + '%, 가정 기저율 연 ' + item.annualProbPct + '%)';
       }).join('\n'),
+      '[대학 자료] 한국대학교육협의회 ' + PFS.universityData.year + '년 학과 자료 (기준일 ' + PFS.universityData.sourceDates.join(' ~ ') +
+        (PFS.universityData.possiblyTruncated ? ', 제공 건수 제한으로 일부 누락 가능' : '') + '): ' + PFS.universityData.sourceUrl,
       '[공식 참고자료] 국가데이터처 2024년 혼인·이혼 통계: 2024년 혼인 약 22만 2천 건. 모델 입력이나 개인 확률 근거가 아님. ' + $('officialReference').href,
       ''
     ].filter(Boolean);
@@ -858,10 +871,11 @@
       }).join(' / ') : ': 선택된 경로에 없음'),
       education
         ? '대학 경로: ' + education.admissionDate + ' ' + education.admissionType + ' · ' + education.school +
-          ' (' + education.schoolSource + ') · 현재 기록 전공 ' + education.major + ' (' + education.majorSource + ') · 마지막 학적 사건: ' + education.status
+          ' (' + education.schoolSource + ') · 현재 기록 전공 ' + education.major + ' (' + education.majorSource + ') · 마지막 학적 사건: ' + education.status +
+          ' · ' + education.selection + (education.evidence.region ? ' · 자료상 지역 ' + education.evidence.region : '')
         : '대학 경로: 선택된 경로에 대학 합격 사건이 없어 학교와 학과를 정하지 않았습니다.'
     ];
-    lines.push('학교·학과는 합격 사건의 가정이며 실제 학과 개설 여부와 학교별 합격 확률은 확인하지 않았습니다.');
+    lines.push('학교·학과는 ' + PFS.universityData.year + '년 공공자료와 입력에 근거하며 현재 모집 여부와 학교별 합격 확률은 확인하지 않았습니다.');
     return lines;
   }
 
@@ -1277,6 +1291,13 @@
       },
       evidence: {
         modelAssumptions: '연간 기저율과 조정계수의 실측 출처 미확인. 코호트 빈도와 표본오차는 실제 개인 확률이나 모델 정확도를 보증하지 않음.',
+        universityCatalog: {
+          source: '한국대학교육협의회 전국대학별학과정보표준데이터', url: PFS.universityData.sourceUrl,
+          year: PFS.universityData.year, referenceDates: PFS.universityData.sourceDates, retrievedAt: PFS.universityData.retrievedAt,
+          schoolCount: PFS.universityData.schoolCount, recordCount: PFS.universityData.recordCount,
+          possiblyTruncated: PFS.universityData.possiblyTruncated,
+          limitation: '과거 기준 학과 자료이며 현재 모집 여부나 학교별 합격 확률을 확인하지 않음.'
+        },
         contextReference: {
           title: '국가데이터처 2024년 혼인·이혼 통계',
           statistic: '2024년 혼인 약 22만 2천 건',

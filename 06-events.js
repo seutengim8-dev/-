@@ -2,8 +2,8 @@
   'use strict';
 
   var PFS = root.PFS = root.PFS || {};
-  if (!PFS.config || !PFS.rng || !PFS.josa) {
-    throw new Error('[PFS.events] 01-config.js, 02-rng.js, 03-josa.js가 먼저 로드되어야 합니다.');
+  if (!PFS.config || !PFS.rng || !PFS.josa || !PFS.universityData) {
+    throw new Error('[PFS.events] 설정, 난수, 조사 및 대학 자료를 먼저 로드해야 합니다.');
   }
 
   var cfg = PFS.config;
@@ -784,14 +784,6 @@
     }).join(' / ');
   }
 
-  var FICTIONAL_UNIVERSITIES = ['가상 새봄대학교', '가상 누리대학교', '가상 가람대학교', '가상 다온대학교'];
-  var ASSUMED_MAJORS = ['컴퓨터공학과', '경영학과', '심리학과', '디자인학과', '기계공학과', '국어국문학과', '간호학과'];
-
-  function assumedMajor(rng, previous) {
-    var choices = ASSUMED_MAJORS.filter(function (name) { return name !== previous; });
-    return pickOne(rng, choices);
-  }
-
   function* generateEventsForWorldline(profile, worldline, opts, schedule) {
     var o = opts || {};
     var links = listCausalLinks();
@@ -888,32 +880,29 @@
         if (chosen.id === 'tn_track_change') {
           targetMajorChanged = true;
           if (profile.educationGoal && profile.educationGoal.major) {
-            evText += ' 이후 학과는 기존 목표가 아닌 가상 설정으로 표시한다.';
+            evText += ' 이후 학과는 기존 목표 대신 공공데이터에서 찾으며, 찾지 못하면 미확인으로 표시한다.';
           }
         }
         var dateLabel = josa.formatDateKo(eventDate);
         if (chosen.id === 'tn_univ_pass' || chosen.id === 'tn_univ_enter_check') {
           var goal = profile.educationGoal || {};
-          education = {
-            school: goal.school || pickOne(educationRng, FICTIONAL_UNIVERSITIES),
-            schoolSource: goal.school ? goal.schoolSource : '가상 설정',
-            major: goal.major && !targetMajorChanged ? goal.major : assumedMajor(educationRng, targetMajorChanged ? goal.major : null),
-            majorSource: goal.major && !targetMajorChanged ? goal.majorSource : (targetMajorChanged && goal.major ? '가상 설정 (기존 목표 변경)' : '가상 설정'),
+          education = Object.assign(PFS.universityData.admission(goal, targetMajorChanged, educationRng), {
             admissionType: chosen.id === 'tn_univ_pass' ? '수시 최종 합격' : '정시 추가 합격',
             admissionDate: dateLabel,
             status: chosen.id === 'tn_univ_pass' ? '입학 등록' : '진학 확정'
-          };
-          evText = education.school + ' (' + education.schoolSource + ') · ' + education.major + ' (' + education.majorSource + ') ' +
+          });
+          evText = '학교: ' + education.school + ' (' + education.schoolSource + ') · 학과: ' + education.major + ' (' + education.majorSource + ') · ' +
             education.admissionType + '으로 ' + (chosen.id === 'tn_univ_pass' ? '입학 등록을 마쳤다.' : '진학을 확정했다.') +
-            ' 학교·학과는 시뮬레이션 가정이며 실제 개설 여부와 합격을 확인한 결과가 아니다.';
+            ' ' + education.selection + '. ' + education.evidence.year +
+            '년 학과 자료 기준이며 현재 개설·전형 및 실제 합격은 확인하지 않았다.';
         } else if (chosen.id === 'st_major_change' && education) {
           var oldMajor = education.major;
-          education = Object.assign({}, education, { major: assumedMajor(educationRng, oldMajor), majorSource: '가상 설정', status: '전과' });
-          evText = education.school + ' · ' + oldMajor + '에서 ' + josa.attach(education.major, '으로/로') +
-            ' 전과했다. 새 학과는 가상 설정이며 실제 개설 여부는 확인하지 않았다.';
+          education = Object.assign({}, education, PFS.universityData.changeMajor(education, educationRng), { status: '전과' });
+          evText = education.school + ' · ' + oldMajor + '에서 전과했다. 변경 후 학과: ' + education.major +
+            ' (' + education.majorSource + '). ' + education.selection + '. 현재 개설 여부는 확인하지 않았다.';
         } else if (chosen.id === 'st_graduate' && education) {
           education = Object.assign({}, education, { status: '졸업' });
-          evText = education.school + ' ' + education.major + '의 졸업 논문 심사를 통과해 졸업을 확정했다. 학교·학과는 시뮬레이션 설정이다.';
+          evText = education.school + ' · 학과 ' + education.major + '의 졸업 논문 심사를 통과해 졸업을 확정했다. 이 졸업은 시뮬레이션 사건이다.';
         }
         var baseText = evText, textOccurrence = 2;
         while (usedTexts[evText]) evText = baseText + ' (' + (textOccurrence++) + '번째)';

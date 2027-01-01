@@ -148,7 +148,7 @@
       if (!/(?:희망|목표|지망|진학|가고\s*싶)/.test(sentence) ||
           /(?:아니|않|없|못|원하지\s*않)/.test(sentence) ||
           /(?:친구|지인|동생|형제|자매|오빠|언니|누나|부모)/.test(sentence)) return;
-      var pattern = /([가-힣A-Za-z0-9·-]+대학교)\s+([가-힣A-Za-z0-9·-]+(?:학과|전공))/g;
+      var pattern = /([가-힣A-Za-z0-9·-]+대학교)\s+([가-힣A-Za-z0-9·-]+(?:학과|학부|전공))/g;
       var match;
       while ((match = pattern.exec(sentence)) !== null) candidates.push({ school: match[1], major: match[2] });
     });

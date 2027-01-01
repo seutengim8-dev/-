@@ -69,7 +69,7 @@ def build_zip(zip_path: Path) -> None:
         'integration-snippet.html', 'event-pack-editor.html', 'tuning-studio.html',
         'parallel_future_simulator-v4.html', 'event-pack-editor-v4.html', 'tuning-studio-v4.html',
         'test.html', 'test-ui.html', 'build.py', 'README.md',
-        'world-development-data.json', 'update-world-data.py',
+        'world-development-data.json', 'update-world-data.py', 'update-university-data.py',
     ]
     arc_prefix = ROOT.name
     zip_path.parent.mkdir(parents=True, exist_ok=True)

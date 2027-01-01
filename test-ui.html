@@ -146,7 +146,8 @@
           }
           if (doc.getElementById('predictionSummary').textContent.indexOf('<img src=x onerror=alert(1)>') === -1 ||
               doc.querySelector('#predictionSummary img') || doc.querySelector('#detailSummary img') ||
-              doc.querySelector('#timelineOut img') || doc.getElementById('detailSummary').textContent.indexOf('주요 생활 사건') === -1) {
+              doc.querySelector('#timelineOut img') || doc.getElementById('detailSummary').textContent.indexOf('주요 생활 사건') === -1 ||
+              doc.getElementById('universityDataInfo').textContent.indexOf(win.PFS.universityData.year) === -1) {
             finish(false, '대학 목표 이스케이프 또는 상세 정리 실패');
             return;
           }
@@ -184,7 +185,8 @@
             var data = JSON.parse(text);
             if (data.playbackEvents.length !== 80000) throw new Error('JSON 이벤트 개수 불일치');
             if (data.profile.educationGoal.school !== '<img src=x onerror=alert(1)>' ||
-                !data.details.length || data.details[0].indexOf('주요 생활 사건') === -1) throw new Error('대학 입력 또는 상세 정리 JSON 누락');
+                !data.details.length || data.details[0].indexOf('주요 생활 사건') === -1 ||
+                data.evidence.universityCatalog.year !== win.PFS.universityData.year) throw new Error('대학 입력 또는 상세 정리 JSON 누락');
             if (data.profile.age !== 17 || !data.profile.sibling || data.profile.sibling.age !== 13 ||
                 data.events.events.some(function (event) { return event.id === 'fam_sibling_event'; }) ||
                 data.cohort.items.some(function (event) { return event.id === 'fam_sibling_event'; })) throw new Error('미성년 형제자매 결혼 사건 제한 실패');
@@ -232,7 +234,16 @@
             win.PFS.storage.downloadEventsCSV([admission], 'test.csv');
             return captured.text().then(function (academicCsv) {
               if (academicCsv.indexOf('"대학교 출처"') === -1 || academicCsv.indexOf('"\'=TEST"') === -1 ||
-                  academicCsv.indexOf('"수학과"') === -1) throw new Error('대학 상세 CSV 또는 수식 주입 방어 누락');
+                  academicCsv.indexOf('"수학과"') === -1 ||
+                  academicCsv.indexOf('"자료에서 확인하지 못함"') === -1 ||
+                  academicCsv.indexOf(win.PFS.universityData.sourceUrl) === -1) throw new Error('대학 상세 CSV 또는 수식 주입 방어 누락');
+              var actualProfile = win.PFS.profiler.analyze('', { age: 17, stage: 'teen', targetUniversity: '서울대학교', targetMajor: '컴퓨터공학부' });
+              var actualWorldline = win.PFS.engine.reintegrateWorldline(actualProfile.latent, spec, 1, undefined, { initialState: actualProfile.initialState });
+              var realAdmission = win.PFS.events.buildEventsForWorldline(actualProfile, actualWorldline, {}).events.find(function (event) { return event.id === 'tn_univ_pass'; });
+              if (!realAdmission || !realAdmission.education.evidence.matched ||
+                  realAdmission.education.evidence.year !== win.PFS.universityData.year ||
+                  realAdmission.text.indexOf('서울대학교') === -1 ||
+                  realAdmission.text.indexOf('컴퓨터공학부') === -1) throw new Error('실제 대학 학과 합격 상세 누락');
               return csv;
             });
           }).then(function (csv) {

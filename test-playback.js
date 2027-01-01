@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 [
-  '01-config.js', '02-rng.js', '03-josa.js', '04-profiler.js', '05-engine.js',
+  '01-config.js', '02-rng.js', '03-josa.js', '04-profiler.js', '05-engine.js', 'university-data.js', '13-university.js',
   '06-events.js', '07-validator.js', '08-storage.js', '09-worker.js', '10-playback.js', '11-world.js', '12-world-data.js'
 ].forEach(function (name) { require('./' + name); });
 
@@ -81,6 +81,7 @@ test('education goals preserve input sources and only extract unambiguous person
   assert.equal(explicit.major, '수학과');
   assert.equal(explicit.majorSource, '직접 입력');
   assert.equal(PFS.profiler.analyze(bio, { targetUniversity: '다른대학교' }).educationGoal.major, null);
+  assert.equal(PFS.profiler.analyze('서울대학교 컴퓨터공학부 진학이 목표다.').educationGoal.major, '컴퓨터공학부');
   for (const text of [
     '친구는 서울대학교 컴퓨터공학과 진학이 목표다.',
     '서울대학교 컴퓨터공학과에 가고 싶지 않다.',
@@ -97,7 +98,7 @@ test('admission details are reproducible, sourced, and consistent through major 
     const worldline = PFS.engine.reintegrateWorldline(profile.latent, spec, seed, undefined, { initialState: profile.initialState });
     return PFS.events.buildEventsForWorldline(profile, worldline, {});
   }
-  const options = { targetUniversity: '테스트대학교', targetMajor: '컴퓨터공학과' };
+  const options = { targetUniversity: '서울대학교', targetMajor: '컴퓨터공학부' };
   const first = run(1, options);
   const admission = first.events.find(event => event.id === 'tn_univ_pass');
   const transfer = first.events.find(event => event.id === 'st_major_change');
@@ -107,9 +108,14 @@ test('admission details are reproducible, sourced, and consistent through major 
   assert.equal(admission.education.school, options.targetUniversity);
   assert.equal(admission.education.major, options.targetMajor);
   assert.equal(admission.education.schoolSource, '직접 입력');
-  assert.match(admission.text, /실제 개설 여부와 합격을 확인한 결과가 아니다/);
+  assert.equal(admission.education.evidence.matched, true);
+  assert.equal(admission.education.evidence.year, PFS.universityCatalog.year);
+  assert.match(admission.education.evidence.referenceDate, /^\d{4}-\d{2}-\d{2}$/);
+  assert.match(admission.text, /현재 개설·전형 및 실제 합격은 확인하지 않았다/);
   assert.notEqual(transfer.education.major, admission.education.major);
   assert.equal(transfer.education.school, admission.education.school);
+  assert.equal(transfer.education.evidence.matched, true);
+  assert.ok(PFS.universityCatalog.rows.some(row => row[0] === options.targetUniversity && row[1] === transfer.education.major));
   assert.equal(graduation.education.major, transfer.education.major);
   assert.equal(first.finalState.education.status, '졸업');
   assert.deepEqual(run(1, options), first);
@@ -125,16 +131,30 @@ test('admission details are reproducible, sourced, and consistent through major 
   const changedGoal = run(4, options);
   const changedAdmission = changedGoal.events.find(event => event.id === 'tn_univ_pass');
   assert.ok(changedGoal.events.some(event => event.id === 'tn_track_change'));
-  assert.equal(changedAdmission.education.majorSource, '가상 설정 (기존 목표 변경)');
+  assert.equal(changedAdmission.education.majorSource, '공공데이터 기반 선택');
+  assert.equal(changedAdmission.education.evidence.matched, true);
   assert.notEqual(changedAdmission.education.major, options.targetMajor);
 
-  for (const partial of [{}, { targetUniversity: '테스트대학교' }, { targetMajor: '수학과' }]) {
+  for (const partial of [{}, { targetUniversity: '서울대학교' }, { targetMajor: '컴퓨터공학부' }]) {
     const event = run(1, partial).events.find(e => e.id === 'tn_univ_pass');
     assert.ok(event);
-    assert.equal(event.education.schoolSource, partial.targetUniversity ? '직접 입력' : '가상 설정');
-    assert.equal(event.education.majorSource, partial.targetMajor ? '직접 입력' : '가상 설정');
-    if (!partial.targetUniversity) assert.match(event.education.school, /^가상 /);
+    assert.equal(event.education.schoolSource, partial.targetUniversity ? '직접 입력' : '공공데이터 기반 선택');
+    assert.equal(event.education.majorSource, partial.targetMajor ? '직접 입력' : '공공데이터 기반 선택');
+    assert.equal(event.education.evidence.matched, true);
+    assert.ok(PFS.universityCatalog.rows.some(row => row[0] === event.education.school && row[1] === event.education.major));
   }
+  const unknown = run(1, { targetUniversity: '확인불가대학교' }).events.find(e => e.id === 'tn_univ_pass');
+  assert.equal(unknown.education.school, '확인불가대학교');
+  assert.equal(unknown.education.major, '미확인');
+  assert.equal(unknown.education.evidence.matched, false);
+  assert.equal(run(1, { targetUniversity: '확인불가대학교' }).events.find(e => e.id === 'st_major_change').education.major, '미확인');
+  const unknownMajor = run(1, { targetMajor: '없는학과' }).events.find(e => e.id === 'tn_univ_pass');
+  assert.equal(unknownMajor.education.school, '미확인');
+  assert.equal(unknownMajor.education.major, '없는학과');
+  const unknownPair = run(1, { targetUniversity: '서울대학교', targetMajor: '없는학과' }).events.find(e => e.id === 'tn_univ_pass');
+  assert.equal(unknownPair.education.major, '없는학과');
+  assert.equal(unknownPair.education.evidence.matched, false);
+  assert.match(unknownPair.education.selection, /확인하지 못함/);
   const noAdmission = run(1, { age: 29, stage: 'worker' });
   assert.equal(noAdmission.finalState.education, null);
   assert.ok(noAdmission.events.every(event => event.education === null));
