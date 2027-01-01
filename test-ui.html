@@ -12,12 +12,57 @@
     document.body.dataset.testResult = ok ? 'pass' : 'fail';
     output.textContent = message;
   }
-  frame.onload = function () {
+  frame.onload = async function () {
     try {
       var win = frame.contentWindow;
       var doc = frame.contentDocument;
       win.Worker = undefined;
       doc.getElementById('clearWorldBtn').click();
+      var testData = {
+        format: 'pfs-world-development-v1', retrievedUtc: '2027-01-01', countries: { KOR: 'Korea' },
+        indicators: [
+          { id: 'FP.CPI.TOTL.ZG', name: 'Inflation', description: 'Annual CPI', provider: 'Test provider', updated: '2026-01-01', series: { KOR: [{ year: 2023, value: 1.4 }, { year: 2024, value: 2.4 }] } },
+          { id: 'SL.UEM.TOTL.ZS', name: 'Unemployment', description: '', provider: 'Test provider', updated: '2026-01-01', series: { KOR: [{ year: 2024, value: 3.2 }] } }
+        ]
+      };
+      var transfer = new win.DataTransfer();
+      transfer.items.add(new win.File([JSON.stringify(testData)], 'test.json', { type: 'application/json' }));
+      var dataInput = doc.getElementById('worldDataFile');
+      dataInput.files = transfer.files;
+      dataInput.dispatchEvent(new win.Event('change'));
+      for (var attempt = 0; attempt < 100 && doc.getElementById('worldDataApply').disabled; attempt++) {
+        await new Promise(function (resolve) { setTimeout(resolve, 20); });
+      }
+      if (doc.getElementById('worldDataApply').disabled ||
+          doc.getElementById('worldDataValues').textContent.indexOf('2024: 2.4') === -1 ||
+          doc.getElementById('worldDataComparison').textContent.indexOf('2023') === -1 ||
+          doc.getElementById('worldDataInfo').textContent.indexOf('Test provider') === -1) throw new Error('세계 통계 열람 실패: ' + doc.getElementById('worldDataStatus').textContent);
+      doc.getElementById('worldDataApply').click();
+      if (doc.getElementById('worldInflation').value !== '2.4' ||
+          doc.getElementById('worldUnemployment').value !== '3.2' ||
+          doc.getElementById('worldDate').value !== '2024-12-31' ||
+          win.localStorage.getItem('pfs_world_baseline_v1') !== null) throw new Error('세계 통계 기준값 입력 또는 저장 분리 실패');
+      var response = await fetch('world-development-data.json');
+      if (!response.ok) throw new Error('실제 통계 파일을 읽지 못했습니다.');
+      var actual = await response.text();
+      var realTransfer = new win.DataTransfer();
+      realTransfer.items.add(new win.File([actual], 'world-development-data.json', { type: 'application/json' }));
+      dataInput.files = realTransfer.files;
+      var loaded = new Promise(function (resolve) {
+        var observer = new win.MutationObserver(function () {
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(doc.getElementById('worldDataStatus'), { childList: true });
+      });
+      dataInput.dispatchEvent(new win.Event('change'));
+      await loaded;
+      if (doc.getElementById('worldDataCountry').options.length < 200 ||
+          doc.getElementById('worldDataIndicator').options.length < 30 ||
+          doc.getElementById('worldDataCountry').value !== 'KOR') throw new Error('실제 세계 통계 파일 로딩 실패: ' + doc.getElementById('worldDataStatus').textContent);
+      doc.getElementById('worldDataApply').click();
+      if (doc.getElementById('worldSource').value.indexOf('World Bank WDI') === -1 ||
+          win.localStorage.getItem('pfs_world_baseline_v1') !== null) throw new Error('실제 세계 통계 적용 실패');
       doc.getElementById('worldCity').value = '테스트 지역';
       doc.getElementById('worldInflation').value = '2';
       doc.getElementById('worldUnemployment').value = '3';

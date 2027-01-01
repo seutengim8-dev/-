@@ -7,8 +7,42 @@ const vm = require('node:vm');
 
 [
   '01-config.js', '02-rng.js', '03-josa.js', '04-profiler.js', '05-engine.js',
-  '06-events.js', '07-validator.js', '08-storage.js', '09-worker.js', '10-playback.js', '11-world.js'
+  '06-events.js', '07-validator.js', '08-storage.js', '09-worker.js', '10-playback.js', '11-world.js', '12-world-data.js'
 ].forEach(function (name) { require('./' + name); });
+
+test('offline world data keeps observed values and selects the latest matching year', function () {
+  const raw = JSON.parse(fs.readFileSync('world-development-data.json', 'utf8'));
+  const data = PFS.worldData.open(raw);
+  assert.ok(Object.keys(data.countries).length >= 200);
+  assert.ok(data.indicators.length >= 30);
+  assert.ok(data.indicators.reduce((n, item) => n + Object.values(item.series).reduce((s, rows) => s + rows.length, 0), 0) > 200000);
+  const inflation = data.series('KOR', 'FP.CPI.TOTL.ZG');
+  const unemployment = data.series('KOR', 'SL.UEM.TOTL.ZS');
+  const firstCommon = inflation.find(row => unemployment.some(other => other.year === row.year));
+  const baseline = data.baseline('KOR');
+  assert.equal(baseline.inflation, firstCommon.value);
+  assert.equal(baseline.unemployment, unemployment.find(row => row.year === firstCommon.year).value);
+  assert.equal(baseline.date, firstCommon.year + '-12-31');
+  assert.match(baseline.source, /연간 자료/);
+});
+
+test('offline world data rejects invalid records and missing matching years', function () {
+  const doc = {
+    format: 'pfs-world-development-v1', retrievedUtc: '2027-01-01', countries: { KOR: 'Korea' },
+    indicators: [
+      { id: 'FP.CPI.TOTL.ZG', name: 'Inflation', description: '', provider: '', updated: '', series: { KOR: [{ year: 2024, value: 2 }] } },
+      { id: 'SL.UEM.TOTL.ZS', name: 'Unemployment', description: '', provider: '', updated: '', series: { KOR: [{ year: 2023, value: 3 }] } }
+    ]
+  };
+  assert.throws(() => PFS.worldData.open(doc).baseline('KOR'), /같은 연도/);
+  doc.indicators[1].series.KOR.push({ year: 2024, value: 4 });
+  assert.equal(PFS.worldData.open(doc).baseline('KOR').unemployment, 4);
+  doc.indicators[0].series.KOR.push({ year: 2024, value: 10 });
+  assert.throws(() => PFS.worldData.open(doc), /관측값/);
+  doc.indicators[0].series.KOR.pop();
+  doc.indicators[0].series.KOR[0].value = null;
+  assert.throws(() => PFS.worldData.open(doc), /관측값/);
+});
 
 function eventStream(major, onExecute) {
   function* generate() {
