@@ -87,7 +87,7 @@
 <div class="wrap">
   <h1>미래 사건 기록 시뮬레이터 v4</h1>
   <p class="sub" id="catalogSummary">100% 오프라인 · API 키 없음</p>
-  <p class="sub">선택된 세계선의 구간 끝값을 유지하며 시간순으로 <span id="eventTarget">80,000</span>개 이벤트를 실행합니다. 주요 생활 사건 외에는 4축 상태의 확률적 변화입니다. 전체 이벤트는 파일로 내보낼 수 있으며 브라우저 기록에는 요약만 저장됩니다.</p>
+  <p class="sub">선택된 세계선의 구간 끝값을 유지하며 시간순으로 <span id="eventTarget">80,000</span>개 이벤트를 실행합니다. 주요 생활 사건 외에는 4축 상태의 확률적 변화입니다. 사건에 등장하는 인물의 이름과 특징은 가상으로 생성됩니다. 전체 이벤트는 파일로 내보낼 수 있으며 브라우저 기록에는 요약만 저장됩니다.</p>
 
   <div class="panel">
     <label for="bio">자기소개 (성격, 하는 일, 습관, 고민 자유 입력)</label>
@@ -3215,12 +3215,61 @@
       : (snap.resolution === 'month' ? (snap.severity >= 2 ? 2 : 1) : 1);
   }
 
+  function createPersonTracker(seed) {
+    var rng = rngApi.mulberry32(rngApi.mixSeed(seed, 0x4f32a815));
+    var familyNames = ['김', '이', '박', '최', '정', '강', '윤', '한', '오', '서'];
+    var givenNames = ['지우', '서윤', '민준', '하늘', '수현', '도윤', '유진', '지민', '시우', '예린', '현우', '다은'];
+    var traits = ['차분하고 상대의 이야기를 잘 듣는다', '호기심이 많고 새로운 경험을 즐긴다', '약속을 잘 지키고 계획적으로 행동한다', '유머 감각이 있고 분위기를 편하게 만든다', '신중하게 생각하고 솔직하게 의견을 나눈다', '활동적이며 함께 시간을 보내는 것을 좋아한다'];
+    var interests = ['산책', '영화', '요리', '음악', '독서', '운동', '여행', '사진'];
+    var usedNames = {};
+    var people = { friend: null, partner: null };
+    var serial = 0;
+
+    function newPerson(role) {
+      var name;
+      do {
+        serial++;
+        name = pickOne(rng, familyNames) + pickOne(rng, givenNames);
+        if (serial > familyNames.length * givenNames.length * 3 && usedNames[name]) name += ' (' + serial + ')';
+      } while (usedNames[name]);
+      usedNames[name] = true;
+      return { id: 'person-' + serial, name: name, traits: pickOne(rng, traits), interest: pickOne(rng, interests), role: role };
+    }
+
+    return function (event, text, wasInRelationship, isMarried) {
+      var partnerText = /연인|애인|남자친구|여자친구|배우자|교제하던|교제 중인/.test(text);
+      var friendText = /친구/.test(text.replace(/남자친구|여자친구/g, ''));
+      var partnerEvent = partnerText || event.id === 'rl_dating_start' || event.id === 'rl_marriage' ||
+        Boolean(event.effects && event.effects.inRelationship === true && !wasInRelationship);
+      var result = [];
+      if (friendText) {
+        if (!people.friend) people.friend = newPerson('친구');
+        result.push(Object.assign({}, people.friend));
+      }
+      if (partnerEvent) {
+        if (event.effects && event.effects.inRelationship === true && !wasInRelationship) people.partner = null;
+        if (!people.partner) people.partner = newPerson('연인');
+        result.push(Object.assign({}, people.partner, { role: (isMarried || event.id === 'rl_marriage') ? '배우자' : '연인' }));
+      }
+      if (friendText && /연락을 끊|관계가 단절/.test(text)) people.friend = null;
+      if (event.effects && event.effects.inRelationship === false) people.partner = null;
+      return result;
+    };
+  }
+
+  function describePeople(people) {
+    return (people || []).map(function (person) {
+      return person.role + ' ' + person.name + ': ' + person.traits + ' · 관심사: ' + person.interest;
+    }).join(' / ');
+  }
+
   function* generateEventsForWorldline(profile, worldline, opts) {
     var o = opts || {};
     var catalog = getActiveCatalog(o.enabledPacks);
     var links = listCausalLinks();
     var intervention = o.intervention || null;
     var rng = rngApi.mulberry32(rngApi.mixSeed(worldline.worldlineSeed, 0x9e3779b9));
+    var trackPeople = createPersonTracker(worldline.worldlineSeed);
     var state = Object.assign({
       isTeen: profile.stage === 'teen',
       isStudent: profile.stage === 'student',
@@ -3356,6 +3405,7 @@
         if (chosen.tag) tagLastPeriod[chosen.tag] = i;
 
         var stageBeforeEvent = stage;
+        var people = trackPeople(chosen, evText, state.inRelationship, state.isMarried);
         if (chosen.effects) {
           for (var ek in chosen.effects) {
             if (ek === 'nextStage') stage = chosen.effects.nextStage;
@@ -3389,7 +3439,8 @@
           macroId: macroId,
           macroLabel: macroLabel,
           text: evText,
-          line: dateLabel + ' [' + axisObj.label + '] — ' + evText
+          people: people,
+          line: dateLabel + ' [' + axisObj.label + '] — ' + evText + (people.length ? ' (가상 인물: ' + describePeople(people) + ')' : '')
         };
         items.push(evRecord);
         flatEvents.push(evRecord);
@@ -3620,6 +3671,7 @@
     exportPackJSON: exportPackJSON,
     buildEventsForWorldline: buildEventsForWorldline,
     createEventStream: createEventStream,
+    describePeople: describePeople,
     estimateEventProbabilities: estimateEventProbabilities,
     seasonalDayFraction: seasonalDayFraction
   });
@@ -4243,7 +4295,7 @@
   }
 
   function downloadEventsCSV(events, filename) {
-    var header = ['인스턴스ID', '종류', '시각(ISO)', '날짜', '영역', '성향', '중요도', '거시국면', '연간기저율(%)', '팩', '인과선행', '사건내용', '4축 상태', '4축 변화량'];
+    var header = ['인스턴스ID', '종류', '시각(ISO)', '날짜', '영역', '성향', '중요도', '거시국면', '연간기저율(%)', '팩', '인과선행', '사건내용', '가상 인물', '4축 상태', '4축 변화량'];
     var lines = [header.map(escapeCsvCell).join(',')];
     for (var i = 0; i < events.length; i++) {
       var ev = events[i];
@@ -4251,7 +4303,7 @@
       lines.push([
         ev.instanceId || ev.id || '', ev.type || 'major', Number.isFinite(ev.timestamp) ? new Date(ev.timestamp).toISOString() : '', ev.date || '', ev.axisLabel || '', ev.tone || '',
         ev.severity || '', ev.macroLabel || '', probPct, ev.pack || (ev.type === 'state' ? '' : 'core'),
-        ev.causalFrom || '', ev.text || '', ev.values ? ev.values.join(', ') : '', ev.delta ? ev.delta.join(', ') : ''
+        ev.causalFrom || '', ev.text || '', ev.people && ev.people.length ? PFS.events.describePeople(ev.people) : '', ev.values ? ev.values.join(', ') : '', ev.delta ? ev.delta.join(', ') : ''
       ].map(escapeCsvCell).join(','));
     }
     var csv = '\ufeff' + lines.join('\r\n');
@@ -5389,8 +5441,15 @@
   function buildFullText() {
     return lastText + '\n\n[시간순 이벤트 · 상태 변화는 생활 사건이 아님]\n' + playbackEvents.map(function (ev) {
       return new Date(ev.timestamp).toISOString() + ' [' + (ev.type === 'major' ? '주요 사건' : '상태 변화') + '] '
-        + ev.text + ' · 4축 상태 ' + ev.values.map(function (v) { return v.toFixed(4); }).join(', ');
+        + ev.text + (ev.people && ev.people.length ? ' (가상 인물: ' + PFS.events.describePeople(ev.people) + ')' : '')
+        + ' · 4축 상태 ' + ev.values.map(function (v) { return v.toFixed(4); }).join(', ');
     }).join('\n');
+  }
+
+  function renderPeople(ev) {
+    return ev.people && ev.people.length
+      ? '<div class="meta-chip">가상 인물: ' + esc(PFS.events.describePeople(ev.people)) + '</div>'
+      : '';
   }
 
   function renderPlaybackPage() {
@@ -5400,7 +5459,7 @@
     playbackPage = Math.max(0, Math.min(pages - 1, playbackPage));
     $('playbackList').innerHTML = playbackEvents.slice(playbackPage * size, (playbackPage + 1) * size).map(function (ev) {
       return '<div class="ev-row"><div class="ev-date">' + esc(new Date(ev.timestamp).toLocaleString('ko-KR')) +
-        '</div><div>' + (ev.type === 'major' ? '주요 사건' : '상태 변화') + '</div><div>' + esc(ev.text) +
+        '</div><div>' + (ev.type === 'major' ? '주요 사건' : '상태 변화') + '</div><div>' + esc(ev.text) + renderPeople(ev) +
         ' · 4축 상태 ' + esc(ev.values.map(function (v) { return v.toFixed(2); }).join(' / ')) + '</div></div>';
     }).join('');
     $('pageStatus').textContent = (playbackPage + 1).toLocaleString('ko-KR') + ' / ' + pages.toLocaleString('ko-KR');
@@ -5463,7 +5522,7 @@
       html = '<div class="year-card">' + list.map(function (ev) {
         var sevMark = ev.severity >= 3 ? '<span class="sev-3">★ 핵심</span>' : '';
         var causalMark = ev.causalFrom ? '<span class="causal-chip">↳ 연쇄(' + esc(ev.causalFrom) + ')</span>' : '';
-        return '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">[' + esc(ev.macroLabel) + ' · 연 ' + (ev.annualProb * 100).toFixed(1) + '%]</span></div></div>';
+        return '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">[' + esc(ev.macroLabel) + ' · 연 ' + (ev.annualProb * 100).toFixed(1) + '%]</span>' + renderPeople(ev) + '</div></div>';
       }).join('') + '</div>';
     } else {
       lastEv.periods.forEach(function (p) {
@@ -5474,7 +5533,7 @@
         evs.forEach(function (ev) {
           var sevMark = ev.severity >= 3 ? '<span class="sev-3">★ 핵심</span>' : '';
           var causalMark = ev.causalFrom ? '<span class="causal-chip">↳ 연쇄(' + esc(ev.causalFrom) + ')</span>' : '';
-          html += '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">(연 ' + (ev.annualProb * 100).toFixed(1) + '%)</span></div></div>';
+          html += '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">(연 ' + (ev.annualProb * 100).toFixed(1) + '%)</span>' + renderPeople(ev) + '</div></div>';
         });
         html += '</div>';
       });

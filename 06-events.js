@@ -698,12 +698,61 @@
       : (snap.resolution === 'month' ? (snap.severity >= 2 ? 2 : 1) : 1);
   }
 
+  function createPersonTracker(seed) {
+    var rng = rngApi.mulberry32(rngApi.mixSeed(seed, 0x4f32a815));
+    var familyNames = ['김', '이', '박', '최', '정', '강', '윤', '한', '오', '서'];
+    var givenNames = ['지우', '서윤', '민준', '하늘', '수현', '도윤', '유진', '지민', '시우', '예린', '현우', '다은'];
+    var traits = ['차분하고 상대의 이야기를 잘 듣는다', '호기심이 많고 새로운 경험을 즐긴다', '약속을 잘 지키고 계획적으로 행동한다', '유머 감각이 있고 분위기를 편하게 만든다', '신중하게 생각하고 솔직하게 의견을 나눈다', '활동적이며 함께 시간을 보내는 것을 좋아한다'];
+    var interests = ['산책', '영화', '요리', '음악', '독서', '운동', '여행', '사진'];
+    var usedNames = {};
+    var people = { friend: null, partner: null };
+    var serial = 0;
+
+    function newPerson(role) {
+      var name;
+      do {
+        serial++;
+        name = pickOne(rng, familyNames) + pickOne(rng, givenNames);
+        if (serial > familyNames.length * givenNames.length * 3 && usedNames[name]) name += ' (' + serial + ')';
+      } while (usedNames[name]);
+      usedNames[name] = true;
+      return { id: 'person-' + serial, name: name, traits: pickOne(rng, traits), interest: pickOne(rng, interests), role: role };
+    }
+
+    return function (event, text, wasInRelationship, isMarried) {
+      var partnerText = /연인|애인|남자친구|여자친구|배우자|교제하던|교제 중인/.test(text);
+      var friendText = /친구/.test(text.replace(/남자친구|여자친구/g, ''));
+      var partnerEvent = partnerText || event.id === 'rl_dating_start' || event.id === 'rl_marriage' ||
+        Boolean(event.effects && event.effects.inRelationship === true && !wasInRelationship);
+      var result = [];
+      if (friendText) {
+        if (!people.friend) people.friend = newPerson('친구');
+        result.push(Object.assign({}, people.friend));
+      }
+      if (partnerEvent) {
+        if (event.effects && event.effects.inRelationship === true && !wasInRelationship) people.partner = null;
+        if (!people.partner) people.partner = newPerson('연인');
+        result.push(Object.assign({}, people.partner, { role: (isMarried || event.id === 'rl_marriage') ? '배우자' : '연인' }));
+      }
+      if (friendText && /연락을 끊|관계가 단절/.test(text)) people.friend = null;
+      if (event.effects && event.effects.inRelationship === false) people.partner = null;
+      return result;
+    };
+  }
+
+  function describePeople(people) {
+    return (people || []).map(function (person) {
+      return person.role + ' ' + person.name + ': ' + person.traits + ' · 관심사: ' + person.interest;
+    }).join(' / ');
+  }
+
   function* generateEventsForWorldline(profile, worldline, opts) {
     var o = opts || {};
     var catalog = getActiveCatalog(o.enabledPacks);
     var links = listCausalLinks();
     var intervention = o.intervention || null;
     var rng = rngApi.mulberry32(rngApi.mixSeed(worldline.worldlineSeed, 0x9e3779b9));
+    var trackPeople = createPersonTracker(worldline.worldlineSeed);
     var state = Object.assign({
       isTeen: profile.stage === 'teen',
       isStudent: profile.stage === 'student',
@@ -839,6 +888,7 @@
         if (chosen.tag) tagLastPeriod[chosen.tag] = i;
 
         var stageBeforeEvent = stage;
+        var people = trackPeople(chosen, evText, state.inRelationship, state.isMarried);
         if (chosen.effects) {
           for (var ek in chosen.effects) {
             if (ek === 'nextStage') stage = chosen.effects.nextStage;
@@ -872,7 +922,8 @@
           macroId: macroId,
           macroLabel: macroLabel,
           text: evText,
-          line: dateLabel + ' [' + axisObj.label + '] — ' + evText
+          people: people,
+          line: dateLabel + ' [' + axisObj.label + '] — ' + evText + (people.length ? ' (가상 인물: ' + describePeople(people) + ')' : '')
         };
         items.push(evRecord);
         flatEvents.push(evRecord);
@@ -1103,6 +1154,7 @@
     exportPackJSON: exportPackJSON,
     buildEventsForWorldline: buildEventsForWorldline,
     createEventStream: createEventStream,
+    describePeople: describePeople,
     estimateEventProbabilities: estimateEventProbabilities,
     seasonalDayFraction: seasonalDayFraction
   });

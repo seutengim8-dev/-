@@ -149,6 +149,62 @@ test('major event state transitions follow chronological order', function () {
   }
 });
 
+test('relationship characters have stable fictional profiles and reproducible identities', function () {
+  const profile = PFS.profiler.analyze('29세 직장인');
+  const spec = PFS.engine.computeHorizonSpec(new Date(2027, 0, 1), 3650);
+  function generate(seed) {
+    const worldline = PFS.engine.reintegrateWorldline(profile.latent, spec, seed, undefined, { initialState: profile.initialState });
+    return PFS.events.buildEventsForWorldline(profile, worldline).events;
+  }
+  const events = generate(2);
+  const dating = events.find(function (e) { return e.id === 'rl_dating_start'; });
+  const marriage = events.find(function (e) { return e.id === 'rl_marriage'; });
+  assert.ok(dating && marriage);
+  assert.equal(dating.people[0].role, '연인');
+  assert.equal(marriage.people[0].role, '배우자');
+  for (const key of ['id', 'name', 'traits', 'interest']) {
+    assert.ok(dating.people[0][key]);
+    assert.equal(dating.people[0][key], marriage.people[0][key]);
+  }
+  assert.ok(dating.line.includes(dating.people[0].name));
+  assert.deepEqual(events, generate(2));
+  const friend = generate(1).find(function (e) { return e.id === 'rl_money_conflict'; });
+  assert.equal(friend.people[0].role, '친구');
+  assert.ok(friend.people[0].name && friend.people[0].traits && friend.people[0].interest);
+  assert.ok(events.some(function (e) { return e.people.length === 0; }));
+  const breakupEvents = generate(6);
+  const beginning = breakupEvents.find(function (e) { return e.id === 'rl_dating_start'; });
+  const breakup = breakupEvents.find(function (e) { return e.id === 'rl_breakup'; });
+  assert.ok(beginning && breakup);
+  assert.equal(beginning.people[0].id, breakup.people[0].id);
+});
+
+test('a new relationship after a breakup receives a different fictional partner', function () {
+  const entries = [];
+  for (let i = 0; i < 60; i++) {
+    entries.push({ id: 'person_start_' + i, axis: 'relation', tone: 'pos', text: '지인의 소개로 새로운 교제를 시작했다 ' + i,
+      annualProb: 1, forbids: { inRelationship: true, isMarried: true }, effects: { inRelationship: true } });
+    entries.push({ id: 'person_end_' + i, axis: 'relation', tone: 'neg', text: '교제하던 연인과 결별했다 ' + i,
+      annualProb: 1, requires: { inRelationship: true }, forbids: { isMarried: true }, effects: { inRelationship: false } });
+  }
+  PFS.events.registerPool('person_test', entries);
+  try {
+    const profile = PFS.profiler.analyze('29세 직장인');
+    const spec = PFS.engine.computeHorizonSpec(new Date(2027, 0, 1), 3650);
+    const worldline = PFS.engine.reintegrateWorldline(profile.latent, spec, 1, undefined, { initialState: profile.initialState });
+    const events = PFS.events.buildEventsForWorldline(profile, worldline).events.filter(function (e) { return e.id.startsWith('person_'); });
+    assert.ok(events.length >= 4);
+    assert.ok(events[0].id.startsWith('person_start_'));
+    assert.ok(events[1].id.startsWith('person_end_'));
+    assert.ok(events[2].id.startsWith('person_start_'));
+    assert.equal(events[0].people[0].id, events[1].people[0].id);
+    assert.notEqual(events[1].people[0].id, events[2].people[0].id);
+    assert.notEqual(events[1].people[0].name, events[2].people[0].name);
+  } finally {
+    PFS.events.unregisterPool('person_test');
+  }
+});
+
 test('standalone and source HTML scripts parse and referenced scripts exist', function () {
   for (const name of ['integration-snippet.html', 'parallel_future_simulator-v4.html', 'test.html']) {
     const html = fs.readFileSync(name, 'utf8');

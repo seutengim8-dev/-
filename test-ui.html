@@ -17,6 +17,18 @@
       var win = frame.contentWindow;
       var doc = frame.contentDocument;
       win.Worker = undefined;
+      var testEvents = [];
+      for (var i = 0; i < 200; i++) testEvents.push({
+        id: 'ui_friend_' + i, label: '친구와 만남', axis: 'relation', tone: 'pos',
+        annualProb: 1, text: '오랜 친구와 함께 산책하며 근황을 나눴다.'
+      });
+      win.PFS.events.registerPool('ui_friend_pack', testEvents);
+      var pack = doc.createElement('input');
+      pack.type = 'checkbox';
+      pack.className = 'pack-chk';
+      pack.value = 'ui_friend_pack';
+      pack.checked = true;
+      doc.getElementById('packToggles').appendChild(pack);
       var runs = doc.getElementById('runs');
       var option = doc.createElement('option');
       option.value = '1000';
@@ -58,8 +70,18 @@
           captured.text().then(function (text) {
             var data = JSON.parse(text);
             if (data.playbackEvents.length !== 80000) throw new Error('JSON 이벤트 개수 불일치');
+            var personEvent = data.events.events.find(function (event) { return event.people && event.people.length; });
+            if (!personEvent) throw new Error('가상 인물 사건이 생성되지 않았습니다');
+            if (doc.getElementById('timelineOut').textContent.indexOf(personEvent.people[0].name) === -1) throw new Error('화면에 인물이 표시되지 않습니다');
             doc.getElementById('csvBtn').click();
-            return captured.text();
+            return captured.text().then(function (csv) {
+              if (csv.indexOf(personEvent.people[0].name) === -1) throw new Error('CSV에 인물이 없습니다');
+              doc.getElementById('txtBtn').click();
+              return captured.text().then(function (txt) {
+                if (txt.indexOf(personEvent.people[0].name) === -1) throw new Error('TXT에 인물이 없습니다');
+                return csv;
+              });
+            });
           }).then(function (csv) {
             var lines = csv.split('\r\n').length;
             finish(lines === 80001, status + ' · JSON 80,000건 · CSV ' + (lines - 1) + '건 · ' + page + ' → ' + nextPage);

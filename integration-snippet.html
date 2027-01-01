@@ -87,7 +87,7 @@
 <div class="wrap">
   <h1>미래 사건 기록 시뮬레이터 v4</h1>
   <p class="sub" id="catalogSummary">100% 오프라인 · API 키 없음</p>
-  <p class="sub">선택된 세계선의 구간 끝값을 유지하며 시간순으로 <span id="eventTarget">80,000</span>개 이벤트를 실행합니다. 주요 생활 사건 외에는 4축 상태의 확률적 변화입니다. 전체 이벤트는 파일로 내보낼 수 있으며 브라우저 기록에는 요약만 저장됩니다.</p>
+  <p class="sub">선택된 세계선의 구간 끝값을 유지하며 시간순으로 <span id="eventTarget">80,000</span>개 이벤트를 실행합니다. 주요 생활 사건 외에는 4축 상태의 확률적 변화입니다. 사건에 등장하는 인물의 이름과 특징은 가상으로 생성됩니다. 전체 이벤트는 파일로 내보낼 수 있으며 브라우저 기록에는 요약만 저장됩니다.</p>
 
   <div class="panel">
     <label for="bio">자기소개 (성격, 하는 일, 습관, 고민 자유 입력)</label>
@@ -631,8 +631,15 @@
   function buildFullText() {
     return lastText + '\n\n[시간순 이벤트 · 상태 변화는 생활 사건이 아님]\n' + playbackEvents.map(function (ev) {
       return new Date(ev.timestamp).toISOString() + ' [' + (ev.type === 'major' ? '주요 사건' : '상태 변화') + '] '
-        + ev.text + ' · 4축 상태 ' + ev.values.map(function (v) { return v.toFixed(4); }).join(', ');
+        + ev.text + (ev.people && ev.people.length ? ' (가상 인물: ' + PFS.events.describePeople(ev.people) + ')' : '')
+        + ' · 4축 상태 ' + ev.values.map(function (v) { return v.toFixed(4); }).join(', ');
     }).join('\n');
+  }
+
+  function renderPeople(ev) {
+    return ev.people && ev.people.length
+      ? '<div class="meta-chip">가상 인물: ' + esc(PFS.events.describePeople(ev.people)) + '</div>'
+      : '';
   }
 
   function renderPlaybackPage() {
@@ -642,7 +649,7 @@
     playbackPage = Math.max(0, Math.min(pages - 1, playbackPage));
     $('playbackList').innerHTML = playbackEvents.slice(playbackPage * size, (playbackPage + 1) * size).map(function (ev) {
       return '<div class="ev-row"><div class="ev-date">' + esc(new Date(ev.timestamp).toLocaleString('ko-KR')) +
-        '</div><div>' + (ev.type === 'major' ? '주요 사건' : '상태 변화') + '</div><div>' + esc(ev.text) +
+        '</div><div>' + (ev.type === 'major' ? '주요 사건' : '상태 변화') + '</div><div>' + esc(ev.text) + renderPeople(ev) +
         ' · 4축 상태 ' + esc(ev.values.map(function (v) { return v.toFixed(2); }).join(' / ')) + '</div></div>';
     }).join('');
     $('pageStatus').textContent = (playbackPage + 1).toLocaleString('ko-KR') + ' / ' + pages.toLocaleString('ko-KR');
@@ -705,7 +712,7 @@
       html = '<div class="year-card">' + list.map(function (ev) {
         var sevMark = ev.severity >= 3 ? '<span class="sev-3">★ 핵심</span>' : '';
         var causalMark = ev.causalFrom ? '<span class="causal-chip">↳ 연쇄(' + esc(ev.causalFrom) + ')</span>' : '';
-        return '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">[' + esc(ev.macroLabel) + ' · 연 ' + (ev.annualProb * 100).toFixed(1) + '%]</span></div></div>';
+        return '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">[' + esc(ev.macroLabel) + ' · 연 ' + (ev.annualProb * 100).toFixed(1) + '%]</span>' + renderPeople(ev) + '</div></div>';
       }).join('') + '</div>';
     } else {
       lastEv.periods.forEach(function (p) {
@@ -716,7 +723,7 @@
         evs.forEach(function (ev) {
           var sevMark = ev.severity >= 3 ? '<span class="sev-3">★ 핵심</span>' : '';
           var causalMark = ev.causalFrom ? '<span class="causal-chip">↳ 연쇄(' + esc(ev.causalFrom) + ')</span>' : '';
-          html += '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">(연 ' + (ev.annualProb * 100).toFixed(1) + '%)</span></div></div>';
+          html += '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">(연 ' + (ev.annualProb * 100).toFixed(1) + '%)</span>' + renderPeople(ev) + '</div></div>';
         });
         html += '</div>';
       });
