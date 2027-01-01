@@ -213,6 +213,15 @@
     </details>
 
     <details class="box">
+      <summary>형제자매 정보 (선택)</summary>
+      <p class="status">결혼 사건의 대상이 될 형제자매 한 명의 현재 나이를 입력하세요. 비워두면 자기소개에서 명확히 확인된 경우만 사용합니다. 나이 종류는 본인과 동일하게 입력하세요.</p>
+      <div class="grid-2">
+        <div><label for="siblingRelation">관계</label><select id="siblingRelation"><option value="">미입력</option><option>동생</option><option>형</option><option>오빠</option><option>누나</option><option>언니</option><option>형제자매</option></select></div>
+        <div><label for="siblingAge">현재 나이 (0~110)</label><input id="siblingAge" type="number" min="0" max="110" step="1" placeholder="미입력" /></div>
+      </div>
+    </details>
+
+    <details class="box">
       <summary>도시·경제 현실 기준값 입력 및 갱신 (선택)</summary>
       <p class="status">직접 확인한 수치와 출처·기준일을 입력하세요. 자동 수집이나 실시간 갱신은 없으며, 저장 후 다음 실행부터 적용됩니다. 입력값의 진위와 최신성은 자동 검증하지 않습니다.</p>
       <details class="box">
@@ -1140,17 +1149,29 @@
     return false;
   }
 
+  function writtenSelfAge(text) {
+    var expression = /(?:만\s*|연\s*나이\s*)?(\d{1,2})\s*(?:세|살)/g;
+    var match;
+    while ((match = expression.exec(text)) !== null) {
+      var before = text.slice(0, match.index).split(/[.!?;,\n]/).pop();
+      var after = text.slice(expression.lastIndex, expression.lastIndex + 15);
+      if (/^(?:이나|이나\s*)?\s*(?:어리|어린|적|많|차이|위|아래)/.test(after)) continue;
+      if (/(?:동생|형제|자매|오빠|언니|누나|(?:^|[\s,.!?;])형(?=이|은|는|가|과|와|도|의|을|를|보다|[.,!?\s]|$)|부모|아버지|어머니|친구)/.test(before) &&
+          !/(?:저|저는|제가|나|나는|내가)\s*(?:만|연나이)?\s*$/.test(before)) continue;
+      var n = Number(match[1]);
+      if (n >= 13 && n <= 85) return n;
+    }
+    return null;
+  }
+
   function extractAge(text, manualAge) {
     if (manualAge !== undefined && manualAge !== null && String(manualAge).trim() !== '') {
       var mNum = parseInt(manualAge, 10);
       if (Number.isFinite(mNum) && mNum >= 13 && mNum <= 85) return mNum;
     }
     var s = String(text || '');
-    var m1 = s.match(/(?:만\s*)?(\d{1,2})\s*(?:세|살)/);
-    if (m1) {
-      var n = parseInt(m1[1], 10);
-      if (n >= 13 && n <= 85) return n;
-    }
+    var written = writtenSelfAge(s);
+    if (written !== null) return written;
     if (/고3|고등\s*3/.test(s)) return 19;
     if (/고2|고등\s*2/.test(s)) return 18;
     if (/고1|고등\s*1/.test(s)) return 17;
@@ -1162,6 +1183,41 @@
     if (/대학생|학부생/.test(s)) return 22;
     if (/대학원생/.test(s)) return 26;
     return 29;
+  }
+
+  function extractSibling(text, ownAge, ageSource, manualSibling) {
+    if (manualSibling && manualSibling.relation) {
+      var rawAge = String(manualSibling.age === undefined ? '' : manualSibling.age).trim();
+      var manualAge = Number(rawAge);
+      if (!/^(동생|형|오빠|누나|언니|형제자매)$/.test(manualSibling.relation) ||
+          !/^\d{1,3}$/.test(rawAge) || manualAge < 0 || manualAge > 110) {
+        throw new Error('형제자매 관계와 현재 나이(0~110)를 확인하세요.');
+      }
+      return { relation: manualSibling.relation, age: manualAge, source: '직접 입력' };
+    }
+    var s = String(text || '');
+    if (/(?:동생|형제|자매|오빠|언니|누나|형)(?:이|은|는|가|도)?\s*(?:한\s*명도\s*)?(?:없|없는|아니)/.test(s)) return null;
+    var relations = (s.match(/동생|오빠|언니|누나|형제자매|형제|자매|(?:^|[\s,.!?;])형(?=이|은|는|가|과|와|도|의|을|를|보다|[.,!?\s]|$)/g) || [])
+      .map(function (item) { return item.trim(); });
+    if (!relations.length || relations.some(function (item) { return item !== relations[0]; }) ||
+        /(?:동생|형제|자매)\s*(?:이|은|가|는)?\s*(?:두|세|여러|[2-9])\s*(?:명|분)/.test(s)) return null;
+    var relation = relations[0];
+    if (relation === '형제' || relation === '자매') relation = '형제자매';
+    var directPattern = /(?:동생|오빠|언니|누나|형제자매|형제|자매|형)(?:이|은|는|가)?\s*(?:현재\s*)?(?:만\s*|연\s*나이\s*)?(\d{1,3})\s*(?:살|세)(?!\s*(?:이나)?\s*(?:어리|어린|어려|적|많|차이))/g;
+    var direct = directPattern.exec(s);
+    if (direct && directPattern.exec(s)) return null;
+    if (direct && Number(direct[1]) <= 110) {
+      if (/^\s*(?:(?:이|은|는)\s*)?(?:아니|아님)/.test(s.slice(direct.index + direct[0].length))) return null;
+      return { relation: relation, age: Number(direct[1]), source: '자기소개에서 추출' };
+    }
+    if (ageSource === '기본 가정' || ageSource === '학적 키워드로 가정') return null;
+    var younger = s.match(/(?:동생(?:이|은|는|가)?\s*(?:(?:나보다|저보다)\s*)?(\d{1,2})\s*(?:살|세)(?:이나)?\s*(?:어리|어린|어려|적)|(?:나보다|저보다)?\s*(\d{1,2})\s*(?:살|세)(?:이나)?\s*(?:어린|적은)\s*동생)/);
+    if (younger && relation === '동생') {
+      if (/^\s*지\s*않/.test(s.slice(younger.index + younger[0].length))) return null;
+      var siblingAge = ownAge - Number(younger[1] || younger[2]);
+      if (siblingAge >= 0) return { relation: relation, age: siblingAge, source: '나이 차이로 추정' };
+    }
+    return null;
   }
 
   function detectStage(lowerText, age, manualStage) {
@@ -1477,9 +1533,9 @@
 
     var manualAge = opts.age !== undefined && opts.age !== null && String(opts.age).trim() !== '' &&
       Number.isFinite(parseInt(opts.age, 10)) && parseInt(opts.age, 10) >= 13 && parseInt(opts.age, 10) <= 85;
-    var writtenAge = normalized.match(/(?:만\s*)?(\d{1,2})\s*(?:세|살)/);
+    var writtenAge = writtenSelfAge(normalized);
     var ageSource = manualAge ? '직접 입력' :
-      (writtenAge && Number(writtenAge[1]) >= 13 && Number(writtenAge[1]) <= 85 ? '자기소개에서 추출' :
+      (writtenAge !== null ? '자기소개에서 추출' :
         (/(고3|고등\s*3|고2|고등\s*2|고1|고등\s*1|중3|중학\s*3|중2|중학\s*2|중1|중학\s*1|고등학생|중학생|대학생|학부생|대학원생)/.test(normalized)
           ? '학적 키워드로 가정' : '기본 가정'));
     var stageSource = opts.stage ? '직접 선택' : age <= 18 ? '나이 기반 가정' :
@@ -1492,6 +1548,7 @@
       age: age,
       stage: stage,
       inputEvidence: { ageSource: ageSource, stageSource: stageSource },
+      sibling: extractSibling(normalized, age, ageSource, opts.sibling),
       initialFlags: initialFlags,
       domains: domains,
       domainKeys: domains.map(function (d) { return d.key; }),
@@ -3090,6 +3147,7 @@
         stages: ev.stages ? ev.stages.slice() : null,
         domains: ev.domains ? ev.domains.slice() : null,
         annualProb: ev.annualProb || 0.10,
+        requiresAdultSibling: Boolean(ev.requiresAdultSibling),
         allowedMonths: ev.allowedMonths ? ev.allowedMonths.slice() : null,
         once: Boolean(ev.once),
         cooldownPeriods: ev.cooldownPeriods || null,
@@ -3129,6 +3187,7 @@
         id: ev.id, label: ev.label, axis: ev.axis, tone: ev.tone, severity: ev.severity || 2,
         stages: ev.stages || null, minAge: ev.minAge || null, maxAge: ev.maxAge || null,
         domains: ev.domains || null, requires: ev.requires || null, forbids: ev.forbids || null,
+        requiresAdultSibling: Boolean(ev.requiresAdultSibling),
         effects: ev.effects || null, tag: ev.tag || null, once: Boolean(ev.once),
         cooldownPeriods: ev.cooldownPeriods || null, annualProb: ev.annualProb || 0.12,
         allowedMonths: ev.allowedMonths || null,
@@ -3143,11 +3202,16 @@
     };
   }
 
-  function matchesConditions(ev, state, stage, age, domainKeys, periodIndex, permanentlyUsedIds, tagLastPeriod, idLastPeriod) {
+  function matchesConditions(ev, state, stage, age, domainKeys, periodIndex, permanentlyUsedIds, tagLastPeriod, idLastPeriod, profile, periodStartYear, startYear) {
     if (permanentlyUsedIds[ev.id]) return false;
     if (ev.stages && ev.stages.indexOf(stage) === -1) return false;
     if (ev.minAge !== undefined && ev.minAge !== null && age < ev.minAge) return false;
     if (ev.maxAge !== undefined && ev.maxAge !== null && age > ev.maxAge) return false;
+    if (ev.requiresAdultSibling) {
+      var sibling = profile.sibling;
+      if (!sibling || !Number.isInteger(sibling.age) || sibling.age < 0 ||
+          sibling.age + Math.max(0, periodStartYear - startYear) < 20) return false;
+    }
 
     if (ev.requires) {
       for (var rk in ev.requires) {
@@ -3435,7 +3499,7 @@
           state.isTeen = false;
           state.isStudent = true;
         }
-        if (!matchesConditions(chosen, state, stage, curAge, domainKeys, i, permanentlyUsedIds, tagLastPeriod, idLastPeriod)) {
+        if (!matchesConditions(chosen, state, stage, curAge, domainKeys, i, permanentlyUsedIds, tagLastPeriod, idLastPeriod, profile, snap.startDate.getFullYear(), startYear)) {
           yield null;
           continue;
         }
@@ -3655,7 +3719,7 @@
           var ev = catalog[e];
           var exposure = sRowP[e];
           if (exposure <= 0) continue;
-          if (!matchesConditions(ev, state, stage, curAge, domainKeys, p, permUsed, tagLast, idLast)) continue;
+          if (!matchesConditions(ev, state, stage, curAge, domainKeys, p, permUsed, tagLast, idLast, profile, period.startDate.getFullYear(), startYear)) continue;
 
           var baseAnnual = Number(ev.annualProb || 0.08);
           var mult = macroHazardMultiplier(ev, macroId) * sdeStateHazardMultiplier(ev, sdeState);
@@ -3804,7 +3868,7 @@
 
   function checkTextLint(txt, allowTeen, contextLabel) {
     var errs = [];
-    if (/(?:을를|를을|이가|가이|은는|는은|으로로)/.test(txt)) {
+    if (/(?:을를|를을|은는|는은|으로로)/.test(txt)) {
       errs.push('조사 오류 의심(' + contextLabel + '): ' + txt);
     }
     for (var p = 0; p < cfg.BANNED_POETIC_WORDS.length; p++) {
@@ -5481,7 +5545,7 @@
   PFS.events.registerPool('family', [
     { id: 'fam_child_school', label: '자녀 어린이집·학교 입학', axis: 'relation', tone: 'pos', severity: 3, stages: ['worker', 'business'], minAge: 28, maxAge: 55, domains: ['family'], tag: 'ch_school', annualProb: 0.12, allowedMonths: [3], once: true, requires: { isMarried: true }, text: '아이의 첫 교육기관 등원이 시작되면서 부부 간 출퇴근·하원 돌봄 스케줄을 재편했다.' },
     { id: 'fam_parents_care', label: '부모님 건강검진·병원 동행', axis: 'relation', tone: 'neu', severity: 2, stages: ['worker', 'business', 'jobseek'], minAge: 26, maxAge: 65, domains: ['family'], tag: 'par_care', annualProb: 0.22, allowedMonths: [4, 5, 10, 11], cooldownPeriods: 2, text: '부모님 정밀검진과 외래 진료에 직접 동행하며 건강보험·간병 지원 제도를 사전 확인했다.' },
-    { id: 'fam_sibling_event', label: '형제·자매 결혼·독립 축하', axis: 'relation', tone: 'pos', severity: 2, stages: ['teen', 'student', 'jobseek', 'worker', 'business'], minAge: 15, maxAge: 65, domains: ['family'], tag: 'sib_ev', annualProb: 0.14, allowedMonths: [4, 5, 10, 11], once: true, text: '가족 내 큰 경사로 친지들이 한자리에 모여 상견례와 준비 역할을 나누어 마쳤다.' },
+    { id: 'fam_sibling_event', label: '입력한 형제자매의 결혼 준비', axis: 'relation', tone: 'pos', severity: 2, stages: ['teen', 'student', 'jobseek', 'worker', 'business'], minAge: 15, maxAge: 65, domains: ['family'], tag: 'sib_ev', annualProb: 0.14, allowedMonths: [4, 5, 10, 11], once: true, requiresAdultSibling: true, text: '입력한 형제자매의 결혼 준비를 위해 가족이 함께 모였다.' },
     { id: 'fam_parents_surgery', label: '부모님 입원·간병 분담', axis: 'relation', tone: 'neg', severity: 3, stages: ['worker', 'business', 'jobseek'], minAge: 28, maxAge: 68, domains: ['family'], tag: 'par_surg', annualProb: 0.08, allowedMonths: null, cooldownPeriods: 3, text: '가족 중 한 분이 급성 질환으로 입원해 연차와 가족 간병 당번을 급히 조율했다.' },
     { id: 'fam_trip_abroad', label: '가족 해외여행 완주', axis: 'relation', tone: 'pos', severity: 2, stages: ['teen', 'student', 'worker', 'business'], minAge: 15, maxAge: 70, domains: ['family'], tag: 'fam_trip', annualProb: 0.15, allowedMonths: [1, 2, 7, 8, 10], cooldownPeriods: 2, text: '오랜만에 전 가족 일정을 맞춰 4박 5일 해외여행을 다녀오며 관계를 다졌다.' },
     { id: 'fam_pet_vet_bill', label: '반려동물 정밀진료 지출', axis: 'finance', tone: 'neg', severity: 2, stages: ['worker', 'business', 'student'], minAge: 20, maxAge: 70, domains: ['family'], tag: 'pet_vet', annualProb: 0.26, allowedMonths: null, cooldownPeriods: 2, requires: { hasPet: true }, text: '반려동물 정기 검진 중 추가 시술이 필요해 예상 밖 진료비 85만 원을 지출했다.' },
@@ -5615,6 +5679,8 @@
     });
     return [
       '나이 ' + profile.age + '세 (' + (evidence.ageSource || '출처 미상') + '), 신분 ' + (stage ? stage.label : profile.stage) + ' (' + (evidence.stageSource || '출처 미상') + ')',
+      profile.sibling ? '형제자매 사건 대상: ' + profile.sibling.relation + ', 현재 ' + profile.sibling.age + '세 (' + profile.sibling.source + ')' :
+        '형제자매 나이 미확인: 형제자매 결혼 사건은 생성하지 않습니다.',
       '자기소개 키워드로 감지한 분야: ' + (profile.domains.length ? profile.domains.map(function (d) { return d.label; }).join(', ') : '없음'),
       '직접 입력한 정량값: ' + (provided.length ? provided.join(', ') : '없음'),
       '입력하지 않은 정량값: ' + (missing.length ? missing.join(', ') : '없음') + '. 관계·건강·재산 등은 자기소개만으로 모두 알 수 없습니다.',
@@ -6052,6 +6118,7 @@
     if ($('chkPet').checked) mf.hasPet = true;
     var rawProf = PFS.profiler.analyze($('bio').value, {
       age: $('age').value || undefined,
+      sibling: $('siblingRelation').value ? { relation: $('siblingRelation').value, age: $('siblingAge').value } : undefined,
       stage: $('stage').value || undefined,
       flags: mf,
       metrics: {
@@ -6064,6 +6131,11 @@
   }
 
   function execute(forceRandomSeed) {
+    var relation = $('siblingRelation').value, siblingAge = $('siblingAge').value.trim();
+    if ((relation || siblingAge) && (!relation || !/^\d{1,3}$/.test(siblingAge) || Number(siblingAge) > 110)) {
+      $('status').textContent = '형제자매 관계와 현재 나이(0~110)를 모두 입력하거나 둘 다 비워주세요.';
+      return;
+    }
     if (cancelFn) { cancelFn(); cancelFn = null; }
     playbackEvents = null;
     lastEv = null;

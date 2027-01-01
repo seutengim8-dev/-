@@ -40,17 +40,29 @@
     return false;
   }
 
+  function writtenSelfAge(text) {
+    var expression = /(?:만\s*|연\s*나이\s*)?(\d{1,2})\s*(?:세|살)/g;
+    var match;
+    while ((match = expression.exec(text)) !== null) {
+      var before = text.slice(0, match.index).split(/[.!?;,\n]/).pop();
+      var after = text.slice(expression.lastIndex, expression.lastIndex + 15);
+      if (/^(?:이나|이나\s*)?\s*(?:어리|어린|적|많|차이|위|아래)/.test(after)) continue;
+      if (/(?:동생|형제|자매|오빠|언니|누나|(?:^|[\s,.!?;])형(?=이|은|는|가|과|와|도|의|을|를|보다|[.,!?\s]|$)|부모|아버지|어머니|친구)/.test(before) &&
+          !/(?:저|저는|제가|나|나는|내가)\s*(?:만|연나이)?\s*$/.test(before)) continue;
+      var n = Number(match[1]);
+      if (n >= 13 && n <= 85) return n;
+    }
+    return null;
+  }
+
   function extractAge(text, manualAge) {
     if (manualAge !== undefined && manualAge !== null && String(manualAge).trim() !== '') {
       var mNum = parseInt(manualAge, 10);
       if (Number.isFinite(mNum) && mNum >= 13 && mNum <= 85) return mNum;
     }
     var s = String(text || '');
-    var m1 = s.match(/(?:만\s*)?(\d{1,2})\s*(?:세|살)/);
-    if (m1) {
-      var n = parseInt(m1[1], 10);
-      if (n >= 13 && n <= 85) return n;
-    }
+    var written = writtenSelfAge(s);
+    if (written !== null) return written;
     if (/고3|고등\s*3/.test(s)) return 19;
     if (/고2|고등\s*2/.test(s)) return 18;
     if (/고1|고등\s*1/.test(s)) return 17;
@@ -62,6 +74,41 @@
     if (/대학생|학부생/.test(s)) return 22;
     if (/대학원생/.test(s)) return 26;
     return 29;
+  }
+
+  function extractSibling(text, ownAge, ageSource, manualSibling) {
+    if (manualSibling && manualSibling.relation) {
+      var rawAge = String(manualSibling.age === undefined ? '' : manualSibling.age).trim();
+      var manualAge = Number(rawAge);
+      if (!/^(동생|형|오빠|누나|언니|형제자매)$/.test(manualSibling.relation) ||
+          !/^\d{1,3}$/.test(rawAge) || manualAge < 0 || manualAge > 110) {
+        throw new Error('형제자매 관계와 현재 나이(0~110)를 확인하세요.');
+      }
+      return { relation: manualSibling.relation, age: manualAge, source: '직접 입력' };
+    }
+    var s = String(text || '');
+    if (/(?:동생|형제|자매|오빠|언니|누나|형)(?:이|은|는|가|도)?\s*(?:한\s*명도\s*)?(?:없|없는|아니)/.test(s)) return null;
+    var relations = (s.match(/동생|오빠|언니|누나|형제자매|형제|자매|(?:^|[\s,.!?;])형(?=이|은|는|가|과|와|도|의|을|를|보다|[.,!?\s]|$)/g) || [])
+      .map(function (item) { return item.trim(); });
+    if (!relations.length || relations.some(function (item) { return item !== relations[0]; }) ||
+        /(?:동생|형제|자매)\s*(?:이|은|가|는)?\s*(?:두|세|여러|[2-9])\s*(?:명|분)/.test(s)) return null;
+    var relation = relations[0];
+    if (relation === '형제' || relation === '자매') relation = '형제자매';
+    var directPattern = /(?:동생|오빠|언니|누나|형제자매|형제|자매|형)(?:이|은|는|가)?\s*(?:현재\s*)?(?:만\s*|연\s*나이\s*)?(\d{1,3})\s*(?:살|세)(?!\s*(?:이나)?\s*(?:어리|어린|어려|적|많|차이))/g;
+    var direct = directPattern.exec(s);
+    if (direct && directPattern.exec(s)) return null;
+    if (direct && Number(direct[1]) <= 110) {
+      if (/^\s*(?:(?:이|은|는)\s*)?(?:아니|아님)/.test(s.slice(direct.index + direct[0].length))) return null;
+      return { relation: relation, age: Number(direct[1]), source: '자기소개에서 추출' };
+    }
+    if (ageSource === '기본 가정' || ageSource === '학적 키워드로 가정') return null;
+    var younger = s.match(/(?:동생(?:이|은|는|가)?\s*(?:(?:나보다|저보다)\s*)?(\d{1,2})\s*(?:살|세)(?:이나)?\s*(?:어리|어린|어려|적)|(?:나보다|저보다)?\s*(\d{1,2})\s*(?:살|세)(?:이나)?\s*(?:어린|적은)\s*동생)/);
+    if (younger && relation === '동생') {
+      if (/^\s*지\s*않/.test(s.slice(younger.index + younger[0].length))) return null;
+      var siblingAge = ownAge - Number(younger[1] || younger[2]);
+      if (siblingAge >= 0) return { relation: relation, age: siblingAge, source: '나이 차이로 추정' };
+    }
+    return null;
   }
 
   function detectStage(lowerText, age, manualStage) {
@@ -377,9 +424,9 @@
 
     var manualAge = opts.age !== undefined && opts.age !== null && String(opts.age).trim() !== '' &&
       Number.isFinite(parseInt(opts.age, 10)) && parseInt(opts.age, 10) >= 13 && parseInt(opts.age, 10) <= 85;
-    var writtenAge = normalized.match(/(?:만\s*)?(\d{1,2})\s*(?:세|살)/);
+    var writtenAge = writtenSelfAge(normalized);
     var ageSource = manualAge ? '직접 입력' :
-      (writtenAge && Number(writtenAge[1]) >= 13 && Number(writtenAge[1]) <= 85 ? '자기소개에서 추출' :
+      (writtenAge !== null ? '자기소개에서 추출' :
         (/(고3|고등\s*3|고2|고등\s*2|고1|고등\s*1|중3|중학\s*3|중2|중학\s*2|중1|중학\s*1|고등학생|중학생|대학생|학부생|대학원생)/.test(normalized)
           ? '학적 키워드로 가정' : '기본 가정'));
     var stageSource = opts.stage ? '직접 선택' : age <= 18 ? '나이 기반 가정' :
@@ -392,6 +439,7 @@
       age: age,
       stage: stage,
       inputEvidence: { ageSource: ageSource, stageSource: stageSource },
+      sibling: extractSibling(normalized, age, ageSource, opts.sibling),
       initialFlags: initialFlags,
       domains: domains,
       domainKeys: domains.map(function (d) { return d.key; }),

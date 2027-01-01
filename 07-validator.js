@@ -46,7 +46,7 @@
 
   function checkTextLint(txt, allowTeen, contextLabel) {
     var errs = [];
-    if (/(?:을를|를을|이가|가이|은는|는은|으로로)/.test(txt)) {
+    if (/(?:을를|를을|은는|는은|으로로)/.test(txt)) {
       errs.push('조사 오류 의심(' + contextLabel + '): ' + txt);
     }
     for (var p = 0; p < cfg.BANNED_POETIC_WORDS.length; p++) {

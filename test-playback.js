@@ -44,6 +44,78 @@ test('offline world data rejects invalid records and missing matching years', fu
   assert.throws(() => PFS.worldData.open(doc), /관측값/);
 });
 
+test('sibling age extraction distinguishes the user from a younger sibling', function () {
+  for (const text of [
+    '나는 연나이 17살이고 나보다 4살 어린 동생이 한 명 있다.',
+    '나는 17살이다. 동생이 4살이나 적은데 동생밖에 없다.'
+  ]) {
+    const profile = PFS.profiler.analyze(text);
+    assert.equal(profile.age, 17);
+    assert.deepEqual(profile.sibling, { relation: '동생', age: 13, source: '나이 차이로 추정' });
+  }
+  const direct = PFS.profiler.analyze('동생은 13살이고 나는 17살이다.');
+  assert.equal(direct.age, 17);
+  assert.equal(direct.sibling.age, 13);
+  const gap = PFS.profiler.analyze('나는 17살이고 동생이 4살이나 적다.');
+  assert.equal(gap.sibling.age, 13);
+  assert.equal(PFS.profiler.analyze('동생은 13살이다.').inputEvidence.ageSource, '기본 가정');
+  assert.equal(PFS.profiler.analyze('성격 유형은 내향적이고 17살이다.').age, 17);
+  assert.equal(PFS.profiler.analyze('나는 17살이고 형제자매가 없다.').sibling, null);
+  assert.equal(PFS.profiler.analyze('나는 17살이고 동생이 두 명이다.').sibling, null);
+  assert.equal(PFS.profiler.analyze('나는 17살이고 동생이 있다.').sibling, null);
+  assert.equal(PFS.profiler.analyze('나는 17살이고 동생은 13살이 아니다.').sibling, null);
+  assert.equal(PFS.profiler.analyze('나는 17살이고 동생이 4살 적지 않다.').sibling, null);
+  assert.equal(PFS.profiler.analyze('나는 17살이다.', { sibling: { relation: '동생', age: '12' } }).sibling.age, 12);
+  assert.throws(() => PFS.profiler.analyze('나는 17살이다.', { sibling: { relation: '동생', age: '' } }), /형제자매/);
+});
+
+test('sibling marriage requires a known adult sibling in playback and cohort', function () {
+  require('./family.pack.js');
+  const entry = PFS.events.exportPackJSON('family').events.find(event => event.id === 'fam_sibling_event');
+  assert.equal(entry.requiresAdultSibling, true);
+  PFS.events.unregisterPool('family');
+  PFS.events.registerPool('family_test', [Object.assign({}, entry, { annualProb: 1, allowedMonths: null })]);
+  try {
+    const start = new Date(2027, 0, 1);
+    const minor = PFS.profiler.analyze('나는 연나이 17살이고 나보다 4살 어린 동생이 한 명 있다.');
+    const unknown = PFS.profiler.analyze('나는 17살이고 형제가 없다.');
+    const options = { enabledPacks: ['family_test'], cohortRuns: 500, topN: 30 };
+    function run(profile, days) {
+      const spec = PFS.engine.computeHorizonSpec(start, days);
+      const worldline = PFS.engine.reintegrateWorldline(profile.latent, spec, 34, undefined, { initialState: profile.initialState });
+      return {
+        events: PFS.events.buildEventsForWorldline(profile, worldline, options).events.filter(event => event.id === 'fam_sibling_event'),
+        cohort: PFS.events.estimateEventProbabilities(profile, spec, 34, options).items.filter(event => event.id === 'fam_sibling_event')
+      };
+    }
+    for (const profile of [minor, unknown]) {
+      const result = run(profile, 5 * 365);
+      assert.equal(result.events.length, 0);
+      assert.equal(result.cohort.length, 0);
+    }
+    const older = run(minor, 10 * 365);
+    assert.equal(older.events.length, 1);
+    assert.ok(new Date(older.events[0].timestamp).getFullYear() >= 2034);
+    assert.equal(older.cohort.length, 1);
+    const adult = PFS.profiler.analyze('나는 17살이다.', { sibling: { relation: '오빠', age: '22' } });
+    assert.equal(run(adult, 365).events.length, 1);
+    assert.equal(run(adult, 365).cohort.length, 1);
+  } finally {
+    PFS.events.unregisterPool('family_test');
+    PFS.events.unregisterPool('family');
+  }
+});
+
+test('event validation does not mistake ordinary Korean words for duplicate particles', function () {
+  const rows = ['의견 차이가 생겼다.', '실무 가이드를 정리했다.'].map((text, index) => ({
+    id: 'lint_' + index, instanceId: 'lint_' + index, timestamp: Date.UTC(2027, 0, index + 1),
+    date: '2027년 1월 ' + (index + 1) + '일', text: text, axis: 'relation', tone: 'neu', ageAtEvent: 30
+  }));
+  assert.equal(PFS.validator.validateEvents({ events: rows }).ok, true);
+  rows[0].text = '물건을를 옮겼다.';
+  assert.ok(PFS.validator.validateEvents({ events: rows }).errors.some(error => error.includes('조사 오류')));
+});
+
 function eventStream(major, onExecute) {
   function* generate() {
     for (const event of major) {

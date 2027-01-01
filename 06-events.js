@@ -494,6 +494,7 @@
         stages: ev.stages ? ev.stages.slice() : null,
         domains: ev.domains ? ev.domains.slice() : null,
         annualProb: ev.annualProb || 0.10,
+        requiresAdultSibling: Boolean(ev.requiresAdultSibling),
         allowedMonths: ev.allowedMonths ? ev.allowedMonths.slice() : null,
         once: Boolean(ev.once),
         cooldownPeriods: ev.cooldownPeriods || null,
@@ -533,6 +534,7 @@
         id: ev.id, label: ev.label, axis: ev.axis, tone: ev.tone, severity: ev.severity || 2,
         stages: ev.stages || null, minAge: ev.minAge || null, maxAge: ev.maxAge || null,
         domains: ev.domains || null, requires: ev.requires || null, forbids: ev.forbids || null,
+        requiresAdultSibling: Boolean(ev.requiresAdultSibling),
         effects: ev.effects || null, tag: ev.tag || null, once: Boolean(ev.once),
         cooldownPeriods: ev.cooldownPeriods || null, annualProb: ev.annualProb || 0.12,
         allowedMonths: ev.allowedMonths || null,
@@ -547,11 +549,16 @@
     };
   }
 
-  function matchesConditions(ev, state, stage, age, domainKeys, periodIndex, permanentlyUsedIds, tagLastPeriod, idLastPeriod) {
+  function matchesConditions(ev, state, stage, age, domainKeys, periodIndex, permanentlyUsedIds, tagLastPeriod, idLastPeriod, profile, periodStartYear, startYear) {
     if (permanentlyUsedIds[ev.id]) return false;
     if (ev.stages && ev.stages.indexOf(stage) === -1) return false;
     if (ev.minAge !== undefined && ev.minAge !== null && age < ev.minAge) return false;
     if (ev.maxAge !== undefined && ev.maxAge !== null && age > ev.maxAge) return false;
+    if (ev.requiresAdultSibling) {
+      var sibling = profile.sibling;
+      if (!sibling || !Number.isInteger(sibling.age) || sibling.age < 0 ||
+          sibling.age + Math.max(0, periodStartYear - startYear) < 20) return false;
+    }
 
     if (ev.requires) {
       for (var rk in ev.requires) {
@@ -839,7 +846,7 @@
           state.isTeen = false;
           state.isStudent = true;
         }
-        if (!matchesConditions(chosen, state, stage, curAge, domainKeys, i, permanentlyUsedIds, tagLastPeriod, idLastPeriod)) {
+        if (!matchesConditions(chosen, state, stage, curAge, domainKeys, i, permanentlyUsedIds, tagLastPeriod, idLastPeriod, profile, snap.startDate.getFullYear(), startYear)) {
           yield null;
           continue;
         }
@@ -1059,7 +1066,7 @@
           var ev = catalog[e];
           var exposure = sRowP[e];
           if (exposure <= 0) continue;
-          if (!matchesConditions(ev, state, stage, curAge, domainKeys, p, permUsed, tagLast, idLast)) continue;
+          if (!matchesConditions(ev, state, stage, curAge, domainKeys, p, permUsed, tagLast, idLast, profile, period.startDate.getFullYear(), startYear)) continue;
 
           var baseAnnual = Number(ev.annualProb || 0.08);
           var mult = macroHazardMultiplier(ev, macroId) * sdeStateHazardMultiplier(ev, sdeState);

@@ -76,7 +76,11 @@
       if (win.PFS.storage.loadSavedBio() !== doc.getElementById('bio').value) throw new Error('자기소개 저장 실패');
       doc.getElementById('clearBioBtn').click();
       if (win.PFS.storage.loadSavedBio() !== null) throw new Error('자기소개 재삭제 실패');
-      doc.getElementById('bio').value = '빚이 많다. 돈이 없다';
+      doc.getElementById('bio').value = '나는 연나이 17살이고 나보다 4살 어린 동생이 한 명 있다. 빚이 많다. 돈이 없다';
+      doc.getElementById('siblingAge').value = '13';
+      doc.getElementById('runBtn').click();
+      if (doc.getElementById('status').textContent.indexOf('관계와 현재 나이') === -1) throw new Error('형제자매 부분 입력 검증 실패');
+      doc.getElementById('siblingAge').value = '';
       var salarySetting = win.PFS.events.getCatalogSnapshot().find(function (event) { return event.id === 'wk_salary_jump'; });
       if (salarySetting.annualProb !== 0.38 || salarySetting.allowedMonths.join(',') !== '1,2,3,4') throw new Error('기본 사건 설정 누락');
       var testEvents = [];
@@ -131,7 +135,8 @@
             return;
           }
           if (doc.getElementById('predictionSummary').textContent.indexOf('자기소개 기반 모델 지표') === -1 ||
-              doc.getElementById('predictionSummary').textContent.indexOf('별도 사건 확률 코호트') === -1) {
+              doc.getElementById('predictionSummary').textContent.indexOf('별도 사건 확률 코호트') === -1 ||
+              doc.getElementById('predictionSummary').textContent.indexOf('동생, 현재 13세') === -1) {
             finish(false, '모델 지표 또는 실행 횟수 설명 누락');
             return;
           }
@@ -168,6 +173,9 @@
           captured.text().then(function (text) {
             var data = JSON.parse(text);
             if (data.playbackEvents.length !== 80000) throw new Error('JSON 이벤트 개수 불일치');
+            if (data.profile.age !== 17 || !data.profile.sibling || data.profile.sibling.age !== 13 ||
+                data.events.events.some(function (event) { return event.id === 'fam_sibling_event'; }) ||
+                data.cohort.items.some(function (event) { return event.id === 'fam_sibling_event'; })) throw new Error('미성년 형제자매 결혼 사건 제한 실패');
             if (!data.profile.initialFlags.hasDebt || data.profile.latent.slack >= 0.5 || data.profile.initialState[1] >= 0) throw new Error('빚과 자금 부족 분석 실패');
             var settings = win.PFS.events.getCatalogSnapshot();
             data.events.events.forEach(function (event) {
