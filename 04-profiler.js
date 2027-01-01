@@ -137,6 +137,30 @@
     return matches.length === 1 ? { name: matches[0], source: '자기소개에서 추출' } : null;
   }
 
+  function extractEducationGoal(text, schoolInput, majorInput) {
+    var school = String(schoolInput || '').trim();
+    var major = String(majorInput || '').trim();
+    if (school.length > 100 || major.length > 100 || /[\r\n]/.test(school + major)) {
+      throw new Error('목표 대학교와 학과는 각각 한 줄 100자 이내로 입력하세요.');
+    }
+    var candidates = [];
+    String(text || '').split(/[.!?;,\n]/).forEach(function (sentence) {
+      if (!/(?:희망|목표|지망|진학|가고\s*싶)/.test(sentence) ||
+          /(?:아니|않|없|못|원하지\s*않)/.test(sentence) ||
+          /(?:친구|지인|동생|형제|자매|오빠|언니|누나|부모)/.test(sentence)) return;
+      var pattern = /([가-힣A-Za-z0-9·-]+대학교)\s+([가-힣A-Za-z0-9·-]+(?:학과|전공))/g;
+      var match;
+      while ((match = pattern.exec(sentence)) !== null) candidates.push({ school: match[1], major: match[2] });
+    });
+    var inferred = candidates.length === 1 ? candidates[0] : null;
+    var schoolSource = school ? '직접 입력' : '';
+    var majorSource = major ? '직접 입력' : '';
+    if (!school && inferred) { school = inferred.school; schoolSource = '자기소개에서 추출'; }
+    if (!major && inferred && school === inferred.school) { major = inferred.major; majorSource = '자기소개에서 추출'; }
+    return school || major ? { school: school || null, major: major || null,
+      schoolSource: schoolSource || null, majorSource: majorSource || null } : null;
+  }
+
   function detectStage(lowerText, age, manualStage) {
     var allowed = { teen: 1, student: 1, jobseek: 1, worker: 1, business: 1 };
     if (manualStage && allowed[manualStage]) return manualStage;
@@ -467,6 +491,7 @@
       inputEvidence: { ageSource: ageSource, stageSource: stageSource },
       sibling: extractSibling(normalized, age, ageSource, opts.sibling),
       neighborhood: extractNeighborhood(normalized, opts.neighborhood),
+      educationGoal: extractEducationGoal(normalized, opts.targetUniversity, opts.targetMajor),
       initialFlags: initialFlags,
       domains: domains,
       domainKeys: domains.map(function (d) { return d.key; }),

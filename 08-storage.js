@@ -326,7 +326,7 @@
   }
 
   function downloadEventsCSV(events, filename) {
-    var header = ['인스턴스ID', '종류', '시각(ISO)', '날짜', '영역', '성향', '중요도', '거시국면', '연간기저율(%)', '팩', '인과선행', '사건내용', '가상 인물', '사회 변화', '4축 상태', '4축 변화량'];
+    var header = ['인스턴스ID', '종류', '시각(ISO)', '날짜', '영역', '성향', '중요도', '거시국면', '연간기저율(%)', '팩', '인과선행', '사건내용', '가상 인물', '사회 변화', '4축 상태', '4축 변화량', '사건 나이', '대학교', '대학교 출처', '학과', '학과 출처', '입학 전형', '학적 사건'];
     var lines = [header.map(escapeCsvCell).join(',')];
     for (var i = 0; i < events.length; i++) {
       var ev = events[i];
@@ -336,7 +336,10 @@
         ev.severity || '', ev.macroLabel || '', probPct, ev.pack || (!ev.type || ev.type === 'major' ? 'core' : ''),
         ev.causalFrom || '', ev.text || '', ev.people && ev.people.length ? PFS.events.describePeople(ev.people) : '',
         ev.worldUpdates ? ev.worldUpdates.map(function (u) { return u.text; }).join(' / ') : '',
-        ev.values ? ev.values.join(', ') : '', ev.delta ? ev.delta.join(', ') : ''
+        ev.values ? ev.values.join(', ') : '', ev.delta ? ev.delta.join(', ') : '',
+        ev.ageAtEvent, ev.education ? ev.education.school : '', ev.education ? ev.education.schoolSource : '',
+        ev.education ? ev.education.major : '', ev.education ? ev.education.majorSource : '',
+        ev.education ? ev.education.admissionType : '', ev.education ? ev.education.status : ''
       ].map(escapeCsvCell).join(','));
     }
     var csv = '\ufeff' + lines.join('\r\n');

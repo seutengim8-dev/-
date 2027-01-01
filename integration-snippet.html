@@ -102,6 +102,17 @@
       <input id="neighborhood" type="text" maxlength="100" placeholder="미입력 시 자기소개에서 명확한 동네 이름만 찾음" />
       <div class="status">동네 이름은 배경일 뿐 만남 장소를 제한하지 않습니다. 통계 기준 지역과 별개이며 이 입력칸은 자동 저장하지 않습니다.</div>
     </div>
+    <div class="grid-4">
+      <div>
+        <label for="targetUniversity">목표 대학교 (선택)</label>
+        <input id="targetUniversity" type="text" maxlength="100" placeholder="예: 희망 대학교 이름" />
+      </div>
+      <div>
+        <label for="targetMajor">목표 학과 (선택)</label>
+        <input id="targetMajor" type="text" maxlength="100" placeholder="예: 희망 학과 이름" />
+      </div>
+    </div>
+    <div class="status">합격 사건이 발생한 경우에만 선택된 경로에 표시합니다. 비운 항목은 가상으로 설정하며, 학교별 합격 예측이나 학과 개설 여부를 확인하지 않습니다. 이 입력란은 자동 저장하지 않습니다.</div>
 
     <div class="grid-4">
       <div>
@@ -320,6 +331,10 @@
     <div id="abPanel" style="display:none;margin:10px 0;"></div>
     <div id="scenarioRow" class="pill-row" style="margin:10px 0;"></div>
 
+    <div class="sec-title"><span>선택된 경로 상세 정리</span></div>
+    <div id="detailSummary" class="meta-item"></div>
+    <p class="status">아래는 한 가상 경로의 기록입니다. 대학·학과와 사건 내용은 현실의 합격이나 미래를 보장하지 않습니다.</p>
+
     <div class="sec-title"><span>나와 주변 인물의 가상 상태</span></div>
     <div id="worldSummary" class="meta-item"></div>
     <p class="status">나와 가상 인물이 30일마다 동네 안팎이나 온라인에서 상호작용하고 기억을 남깁니다. 개인 기분·자원과 지역 지수는 별도의 0~100 가상 상태이며 이후 주요 사건의 확률 조정계수에 영향을 줍니다. 이미 계산된 4축 세계선과 별도 사건 확률 코호트에는 반영되지 않습니다. 인물과 만남은 실제 사실이 아닙니다.</p>
@@ -505,6 +520,10 @@
     return [
       '나이 ' + profile.age + '세 (' + (evidence.ageSource || '출처 미상') + '), 신분 ' + (stage ? stage.label : profile.stage) + ' (' + (evidence.stageSource || '출처 미상') + ')',
       '내 동네: ' + (profile.neighborhood ? profile.neighborhood.name + ' (' + profile.neighborhood.source + ')' : '미입력 · 이름을 추측하지 않음'),
+      '대학 목표: ' + (profile.educationGoal
+        ? (profile.educationGoal.school ? profile.educationGoal.school + ' (' + profile.educationGoal.schoolSource + ')' : '학교 미입력') + ' · ' +
+          (profile.educationGoal.major ? profile.educationGoal.major + ' (' + profile.educationGoal.majorSource + ')' : '학과 미입력')
+        : '미입력 · 합격 사건 발생 시에만 가상 학교와 학과 설정'),
       profile.sibling ? '형제자매 사건 대상: ' + profile.sibling.relation + ', 현재 ' + profile.sibling.age + '세 (' + profile.sibling.source + ')' :
         '형제자매 나이 미확인: 형제자매 결혼 사건은 생성하지 않습니다.',
       '자기소개 키워드로 감지한 분야: ' + (profile.domains.length ? profile.domains.map(function (d) { return d.label; }).join(', ') : '없음'),
@@ -803,6 +822,7 @@
         + ' (상위 ' + baseRes.rank.topPercentile + '%) · 시드 ' + res.worldlineSeed + ' · 점수 ' + Number(res.chosenScore).toFixed(4),
       sr ? '[선정] 모델 내부 경로 점수 ' + sr.plausibilityScore + '/100 (현실 검증 아님) · 평균 편차 ' + sr.avgZDeviation + 'σ · PRNG ' + sr.prng + (sr.useAntithetic ? ' (대칭변량)' : '') : '',
       '[상태] ' + evRes.initialState.age + '세 ' + evRes.initialState.stage + ' -> ' + evRes.finalState.age + '세 ' + evRes.finalState.stage,
+      '[선택된 경로 상세 정리]\n' + detailSummaryLines(evRes).join('\n'),
       '[모델 설명] 기저율과 조정계수는 출처 미확인 가정이며 실제 개인 확률이 아닙니다. 표본오차 구간은 모델 오류를 포함하지 않습니다.',
       '[입력과 전망] ' + profileSummary(lastProfile, lastCohort).join('\n'),
       '[나와 주변 인물의 가상 상태] ' + worldSummaryLines(lastWorld).join('\n'),
@@ -821,6 +841,28 @@
       lines.push('');
     });
     return lines.join('\n').trim();
+  }
+
+  function detailSummaryLines(evRes) {
+    var events = evRes.events;
+    var education = evRes.finalState.education;
+    var counts = PFS.config.AXES.map(function (axis) {
+      return axis.label + ' ' + events.filter(function (ev) { return ev.axis === axis.id; }).length + '건';
+    });
+    var important = events.filter(function (ev) { return ev.severity >= 3; });
+    var lines = [
+      '주요 생활 사건 ' + events.length + '건 · ' + counts.join(' / ') +
+        ' · 연쇄 사건 ' + events.filter(function (ev) { return ev.causalFrom; }).length + '건',
+      '중요 사건 ' + important.length + '건' + (important.length ? ' (시간순 앞 3건): ' + important.slice(0, 3).map(function (ev) {
+        return ev.date + ' · ' + ev.ageAtEvent + '세 · ' + ev.text;
+      }).join(' / ') : ': 선택된 경로에 없음'),
+      education
+        ? '대학 경로: ' + education.admissionDate + ' ' + education.admissionType + ' · ' + education.school +
+          ' (' + education.schoolSource + ') · 현재 기록 전공 ' + education.major + ' (' + education.majorSource + ') · 마지막 학적 사건: ' + education.status
+        : '대학 경로: 선택된 경로에 대학 합격 사건이 없어 학교와 학과를 정하지 않았습니다.'
+    ];
+    lines.push('학교·학과는 합격 사건의 가정이며 실제 학과 개설 여부와 학교별 합격 확률은 확인하지 않았습니다.');
+    return lines;
   }
 
   function buildFullText() {
@@ -900,6 +942,7 @@
 
     renderScenarioButtons();
     renderCohortTable(lastCohort);
+    $('detailSummary').innerHTML = detailSummaryLines(lastEv).map(function (line) { return '<div>' + esc(line) + '</div>'; }).join('');
     $('worldSummary').innerHTML = worldSummaryLines(lastWorld).map(function (line) { return '<div>' + esc(line) + '</div>'; }).join('');
     $('predictionSummary').innerHTML = profileSummary(lastProfile, lastCohort).map(function (line) { return '<div>' + esc(line) + '</div>'; }).join('');
     renderPlaybackPage();
@@ -911,7 +954,7 @@
       html = '<div class="year-card">' + list.map(function (ev) {
         var sevMark = ev.severity >= 3 ? '<span class="sev-3">★ 핵심</span>' : '';
         var causalMark = ev.causalFrom ? '<span class="causal-chip">↳ 연쇄(' + esc(ev.causalFrom) + ')</span>' : '';
-        return '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">[' + esc(ev.macroLabel) + ' · 가정 기저율 연 ' + (ev.annualProb * 100).toFixed(1) + '%]</span>' + renderPeople(ev) + '</div></div>';
+        return '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '<br>' + esc(ev.ageAtEvent) + '세</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">[' + esc(ev.macroLabel) + ' · 가정 기저율 연 ' + (ev.annualProb * 100).toFixed(1) + '%]</span>' + renderPeople(ev) + '</div></div>';
       }).join('') + '</div>';
     } else {
       lastEv.periods.forEach(function (p) {
@@ -922,7 +965,7 @@
         evs.forEach(function (ev) {
           var sevMark = ev.severity >= 3 ? '<span class="sev-3">★ 핵심</span>' : '';
           var causalMark = ev.causalFrom ? '<span class="causal-chip">↳ 연쇄(' + esc(ev.causalFrom) + ')</span>' : '';
-          html += '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">(가정 기저율 연 ' + (ev.annualProb * 100).toFixed(1) + '%)</span>' + renderPeople(ev) + '</div></div>';
+          html += '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '<br>' + esc(ev.ageAtEvent) + '세</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">(가정 기저율 연 ' + (ev.annualProb * 100).toFixed(1) + '%)</span>' + renderPeople(ev) + '</div></div>';
         });
         html += '</div>';
       });
@@ -945,6 +988,8 @@
     var rawProf = PFS.profiler.analyze($('bio').value, {
       age: $('age').value || undefined,
       neighborhood: $('neighborhood').value,
+      targetUniversity: $('targetUniversity').value,
+      targetMajor: $('targetMajor').value,
       sibling: $('siblingRelation').value ? { relation: $('siblingRelation').value, age: $('siblingAge').value } : undefined,
       stage: $('stage').value || undefined,
       flags: mf,
@@ -1239,7 +1284,7 @@
           usage: '전국 통계 참고자료. 모델 입력이나 개인 확률 근거로 사용하지 않음.'
         }
       },
-      world: lastWorld.snapshot(), cohort: lastCohort, events: lastEv, playbackEvents: playbackEvents
+      details: detailSummaryLines(lastEv), world: lastWorld.snapshot(), cohort: lastCohort, events: lastEv, playbackEvents: playbackEvents
     }, 'future_log_v4.json');
   });
 

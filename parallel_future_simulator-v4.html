@@ -102,6 +102,17 @@
       <input id="neighborhood" type="text" maxlength="100" placeholder="미입력 시 자기소개에서 명확한 동네 이름만 찾음" />
       <div class="status">동네 이름은 배경일 뿐 만남 장소를 제한하지 않습니다. 통계 기준 지역과 별개이며 이 입력칸은 자동 저장하지 않습니다.</div>
     </div>
+    <div class="grid-4">
+      <div>
+        <label for="targetUniversity">목표 대학교 (선택)</label>
+        <input id="targetUniversity" type="text" maxlength="100" placeholder="예: 희망 대학교 이름" />
+      </div>
+      <div>
+        <label for="targetMajor">목표 학과 (선택)</label>
+        <input id="targetMajor" type="text" maxlength="100" placeholder="예: 희망 학과 이름" />
+      </div>
+    </div>
+    <div class="status">합격 사건이 발생한 경우에만 선택된 경로에 표시합니다. 비운 항목은 가상으로 설정하며, 학교별 합격 예측이나 학과 개설 여부를 확인하지 않습니다. 이 입력란은 자동 저장하지 않습니다.</div>
 
     <div class="grid-4">
       <div>
@@ -319,6 +330,10 @@
 
     <div id="abPanel" style="display:none;margin:10px 0;"></div>
     <div id="scenarioRow" class="pill-row" style="margin:10px 0;"></div>
+
+    <div class="sec-title"><span>선택된 경로 상세 정리</span></div>
+    <div id="detailSummary" class="meta-item"></div>
+    <p class="status">아래는 한 가상 경로의 기록입니다. 대학·학과와 사건 내용은 현실의 합격이나 미래를 보장하지 않습니다.</p>
 
     <div class="sec-title"><span>나와 주변 인물의 가상 상태</span></div>
     <div id="worldSummary" class="meta-item"></div>
@@ -1251,6 +1266,30 @@
     return matches.length === 1 ? { name: matches[0], source: '자기소개에서 추출' } : null;
   }
 
+  function extractEducationGoal(text, schoolInput, majorInput) {
+    var school = String(schoolInput || '').trim();
+    var major = String(majorInput || '').trim();
+    if (school.length > 100 || major.length > 100 || /[\r\n]/.test(school + major)) {
+      throw new Error('목표 대학교와 학과는 각각 한 줄 100자 이내로 입력하세요.');
+    }
+    var candidates = [];
+    String(text || '').split(/[.!?;,\n]/).forEach(function (sentence) {
+      if (!/(?:희망|목표|지망|진학|가고\s*싶)/.test(sentence) ||
+          /(?:아니|않|없|못|원하지\s*않)/.test(sentence) ||
+          /(?:친구|지인|동생|형제|자매|오빠|언니|누나|부모)/.test(sentence)) return;
+      var pattern = /([가-힣A-Za-z0-9·-]+대학교)\s+([가-힣A-Za-z0-9·-]+(?:학과|전공))/g;
+      var match;
+      while ((match = pattern.exec(sentence)) !== null) candidates.push({ school: match[1], major: match[2] });
+    });
+    var inferred = candidates.length === 1 ? candidates[0] : null;
+    var schoolSource = school ? '직접 입력' : '';
+    var majorSource = major ? '직접 입력' : '';
+    if (!school && inferred) { school = inferred.school; schoolSource = '자기소개에서 추출'; }
+    if (!major && inferred && school === inferred.school) { major = inferred.major; majorSource = '자기소개에서 추출'; }
+    return school || major ? { school: school || null, major: major || null,
+      schoolSource: schoolSource || null, majorSource: majorSource || null } : null;
+  }
+
   function detectStage(lowerText, age, manualStage) {
     var allowed = { teen: 1, student: 1, jobseek: 1, worker: 1, business: 1 };
     if (manualStage && allowed[manualStage]) return manualStage;
@@ -1581,6 +1620,7 @@
       inputEvidence: { ageSource: ageSource, stageSource: stageSource },
       sibling: extractSibling(normalized, age, ageSource, opts.sibling),
       neighborhood: extractNeighborhood(normalized, opts.neighborhood),
+      educationGoal: extractEducationGoal(normalized, opts.targetUniversity, opts.targetMajor),
       initialFlags: initialFlags,
       domains: domains,
       domainKeys: domains.map(function (d) { return d.key; }),
@@ -3469,12 +3509,23 @@
     }).join(' / ');
   }
 
+  var FICTIONAL_UNIVERSITIES = ['가상 새봄대학교', '가상 누리대학교', '가상 가람대학교', '가상 다온대학교'];
+  var ASSUMED_MAJORS = ['컴퓨터공학과', '경영학과', '심리학과', '디자인학과', '기계공학과', '국어국문학과', '간호학과'];
+
+  function assumedMajor(rng, previous) {
+    var choices = ASSUMED_MAJORS.filter(function (name) { return name !== previous; });
+    return pickOne(rng, choices);
+  }
+
   function* generateEventsForWorldline(profile, worldline, opts, schedule) {
     var o = opts || {};
     var links = listCausalLinks();
     var intervention = o.intervention || null;
     var rng = rngApi.mulberry32(rngApi.mixSeed(worldline.worldlineSeed, 0x9e3779b9));
+    var educationRng = rngApi.mulberry32(rngApi.mixSeed(worldline.worldlineSeed, 0x71ed21));
     var trackPeople = createPersonTracker(worldline.worldlineSeed);
+    var education = null;
+    var targetMajorChanged = false;
     var state = Object.assign({
       isTeen: profile.stage === 'teen',
       isStudent: profile.stage === 'student',
@@ -3558,6 +3609,37 @@
         var evText = typeof chosen.text === 'function'
           ? chosen.text({ rng: rng, age: curAge, stage: stage, state: state })
           : String(chosen.text);
+        var peopleMatchText = evText;
+        if (chosen.id === 'tn_track_change') {
+          targetMajorChanged = true;
+          if (profile.educationGoal && profile.educationGoal.major) {
+            evText += ' 이후 학과는 기존 목표가 아닌 가상 설정으로 표시한다.';
+          }
+        }
+        var dateLabel = josa.formatDateKo(eventDate);
+        if (chosen.id === 'tn_univ_pass' || chosen.id === 'tn_univ_enter_check') {
+          var goal = profile.educationGoal || {};
+          education = {
+            school: goal.school || pickOne(educationRng, FICTIONAL_UNIVERSITIES),
+            schoolSource: goal.school ? goal.schoolSource : '가상 설정',
+            major: goal.major && !targetMajorChanged ? goal.major : assumedMajor(educationRng, targetMajorChanged ? goal.major : null),
+            majorSource: goal.major && !targetMajorChanged ? goal.majorSource : (targetMajorChanged && goal.major ? '가상 설정 (기존 목표 변경)' : '가상 설정'),
+            admissionType: chosen.id === 'tn_univ_pass' ? '수시 최종 합격' : '정시 추가 합격',
+            admissionDate: dateLabel,
+            status: chosen.id === 'tn_univ_pass' ? '입학 등록' : '진학 확정'
+          };
+          evText = education.school + ' (' + education.schoolSource + ') · ' + education.major + ' (' + education.majorSource + ') ' +
+            education.admissionType + '으로 ' + (chosen.id === 'tn_univ_pass' ? '입학 등록을 마쳤다.' : '진학을 확정했다.') +
+            ' 학교·학과는 시뮬레이션 가정이며 실제 개설 여부와 합격을 확인한 결과가 아니다.';
+        } else if (chosen.id === 'st_major_change' && education) {
+          var oldMajor = education.major;
+          education = Object.assign({}, education, { major: assumedMajor(educationRng, oldMajor), majorSource: '가상 설정', status: '전과' });
+          evText = education.school + ' · ' + oldMajor + '에서 ' + josa.attach(education.major, '으로/로') +
+            ' 전과했다. 새 학과는 가상 설정이며 실제 개설 여부는 확인하지 않았다.';
+        } else if (chosen.id === 'st_graduate' && education) {
+          education = Object.assign({}, education, { status: '졸업' });
+          evText = education.school + ' ' + education.major + '의 졸업 논문 심사를 통과해 졸업을 확정했다. 학교·학과는 시뮬레이션 설정이다.';
+        }
         var baseText = evText, textOccurrence = 2;
         while (usedTexts[evText]) evText = baseText + ' (' + (textOccurrence++) + '번째)';
 
@@ -3570,7 +3652,7 @@
         if (chosen.tag) tagLastPeriod[chosen.tag] = i;
 
         var stageBeforeEvent = stage;
-        var people = trackPeople(chosen, evText, state.inRelationship, state.isMarried);
+        var people = trackPeople(chosen, peopleMatchText, state.inRelationship, state.isMarried);
         if (chosen.effects) {
           for (var ek in chosen.effects) {
             if (ek === 'nextStage') stage = chosen.effects.nextStage;
@@ -3578,7 +3660,6 @@
           }
         }
 
-        var dateLabel = josa.formatDateKo(eventDate);
         var axisObj = cfg.AXES.filter(function (a) { return a.id === chosen.axis; })[0] || cfg.AXES[0];
         var occNum = idOccCount[chosen.id];
 
@@ -3604,6 +3685,8 @@
           macroId: macroId,
           macroLabel: macroLabel,
           text: evText,
+          education: (chosen.id === 'tn_univ_pass' || chosen.id === 'tn_univ_enter_check' ||
+            chosen.id === 'st_major_change' || chosen.id === 'st_graduate') && education ? Object.assign({}, education) : null,
           people: people,
           line: dateLabel + ' [' + axisObj.label + '] — ' + evText + (people.length ? ' (가상 인물: ' + describePeople(people) + ')' : '')
         };
@@ -3646,7 +3729,7 @@
 
     return {
       initialState: initialStateSnapshot,
-      finalState: { age: finalEndAge, stage: stageLabel(stage), tags: summarizeStateFlags(state) },
+      finalState: { age: finalEndAge, stage: stageLabel(stage), tags: summarizeStateFlags(state), education: education ? Object.assign({}, education) : null },
       periods: periodsOut,
       events: flatEvents
     };
@@ -4529,7 +4612,7 @@
   }
 
   function downloadEventsCSV(events, filename) {
-    var header = ['인스턴스ID', '종류', '시각(ISO)', '날짜', '영역', '성향', '중요도', '거시국면', '연간기저율(%)', '팩', '인과선행', '사건내용', '가상 인물', '사회 변화', '4축 상태', '4축 변화량'];
+    var header = ['인스턴스ID', '종류', '시각(ISO)', '날짜', '영역', '성향', '중요도', '거시국면', '연간기저율(%)', '팩', '인과선행', '사건내용', '가상 인물', '사회 변화', '4축 상태', '4축 변화량', '사건 나이', '대학교', '대학교 출처', '학과', '학과 출처', '입학 전형', '학적 사건'];
     var lines = [header.map(escapeCsvCell).join(',')];
     for (var i = 0; i < events.length; i++) {
       var ev = events[i];
@@ -4539,7 +4622,10 @@
         ev.severity || '', ev.macroLabel || '', probPct, ev.pack || (!ev.type || ev.type === 'major' ? 'core' : ''),
         ev.causalFrom || '', ev.text || '', ev.people && ev.people.length ? PFS.events.describePeople(ev.people) : '',
         ev.worldUpdates ? ev.worldUpdates.map(function (u) { return u.text; }).join(' / ') : '',
-        ev.values ? ev.values.join(', ') : '', ev.delta ? ev.delta.join(', ') : ''
+        ev.values ? ev.values.join(', ') : '', ev.delta ? ev.delta.join(', ') : '',
+        ev.ageAtEvent, ev.education ? ev.education.school : '', ev.education ? ev.education.schoolSource : '',
+        ev.education ? ev.education.major : '', ev.education ? ev.education.majorSource : '',
+        ev.education ? ev.education.admissionType : '', ev.education ? ev.education.status : ''
       ].map(escapeCsvCell).join(','));
     }
     var csv = '\ufeff' + lines.join('\r\n');
@@ -5740,6 +5826,10 @@
     return [
       '나이 ' + profile.age + '세 (' + (evidence.ageSource || '출처 미상') + '), 신분 ' + (stage ? stage.label : profile.stage) + ' (' + (evidence.stageSource || '출처 미상') + ')',
       '내 동네: ' + (profile.neighborhood ? profile.neighborhood.name + ' (' + profile.neighborhood.source + ')' : '미입력 · 이름을 추측하지 않음'),
+      '대학 목표: ' + (profile.educationGoal
+        ? (profile.educationGoal.school ? profile.educationGoal.school + ' (' + profile.educationGoal.schoolSource + ')' : '학교 미입력') + ' · ' +
+          (profile.educationGoal.major ? profile.educationGoal.major + ' (' + profile.educationGoal.majorSource + ')' : '학과 미입력')
+        : '미입력 · 합격 사건 발생 시에만 가상 학교와 학과 설정'),
       profile.sibling ? '형제자매 사건 대상: ' + profile.sibling.relation + ', 현재 ' + profile.sibling.age + '세 (' + profile.sibling.source + ')' :
         '형제자매 나이 미확인: 형제자매 결혼 사건은 생성하지 않습니다.',
       '자기소개 키워드로 감지한 분야: ' + (profile.domains.length ? profile.domains.map(function (d) { return d.label; }).join(', ') : '없음'),
@@ -6038,6 +6128,7 @@
         + ' (상위 ' + baseRes.rank.topPercentile + '%) · 시드 ' + res.worldlineSeed + ' · 점수 ' + Number(res.chosenScore).toFixed(4),
       sr ? '[선정] 모델 내부 경로 점수 ' + sr.plausibilityScore + '/100 (현실 검증 아님) · 평균 편차 ' + sr.avgZDeviation + 'σ · PRNG ' + sr.prng + (sr.useAntithetic ? ' (대칭변량)' : '') : '',
       '[상태] ' + evRes.initialState.age + '세 ' + evRes.initialState.stage + ' -> ' + evRes.finalState.age + '세 ' + evRes.finalState.stage,
+      '[선택된 경로 상세 정리]\n' + detailSummaryLines(evRes).join('\n'),
       '[모델 설명] 기저율과 조정계수는 출처 미확인 가정이며 실제 개인 확률이 아닙니다. 표본오차 구간은 모델 오류를 포함하지 않습니다.',
       '[입력과 전망] ' + profileSummary(lastProfile, lastCohort).join('\n'),
       '[나와 주변 인물의 가상 상태] ' + worldSummaryLines(lastWorld).join('\n'),
@@ -6056,6 +6147,28 @@
       lines.push('');
     });
     return lines.join('\n').trim();
+  }
+
+  function detailSummaryLines(evRes) {
+    var events = evRes.events;
+    var education = evRes.finalState.education;
+    var counts = PFS.config.AXES.map(function (axis) {
+      return axis.label + ' ' + events.filter(function (ev) { return ev.axis === axis.id; }).length + '건';
+    });
+    var important = events.filter(function (ev) { return ev.severity >= 3; });
+    var lines = [
+      '주요 생활 사건 ' + events.length + '건 · ' + counts.join(' / ') +
+        ' · 연쇄 사건 ' + events.filter(function (ev) { return ev.causalFrom; }).length + '건',
+      '중요 사건 ' + important.length + '건' + (important.length ? ' (시간순 앞 3건): ' + important.slice(0, 3).map(function (ev) {
+        return ev.date + ' · ' + ev.ageAtEvent + '세 · ' + ev.text;
+      }).join(' / ') : ': 선택된 경로에 없음'),
+      education
+        ? '대학 경로: ' + education.admissionDate + ' ' + education.admissionType + ' · ' + education.school +
+          ' (' + education.schoolSource + ') · 현재 기록 전공 ' + education.major + ' (' + education.majorSource + ') · 마지막 학적 사건: ' + education.status
+        : '대학 경로: 선택된 경로에 대학 합격 사건이 없어 학교와 학과를 정하지 않았습니다.'
+    ];
+    lines.push('학교·학과는 합격 사건의 가정이며 실제 학과 개설 여부와 학교별 합격 확률은 확인하지 않았습니다.');
+    return lines;
   }
 
   function buildFullText() {
@@ -6135,6 +6248,7 @@
 
     renderScenarioButtons();
     renderCohortTable(lastCohort);
+    $('detailSummary').innerHTML = detailSummaryLines(lastEv).map(function (line) { return '<div>' + esc(line) + '</div>'; }).join('');
     $('worldSummary').innerHTML = worldSummaryLines(lastWorld).map(function (line) { return '<div>' + esc(line) + '</div>'; }).join('');
     $('predictionSummary').innerHTML = profileSummary(lastProfile, lastCohort).map(function (line) { return '<div>' + esc(line) + '</div>'; }).join('');
     renderPlaybackPage();
@@ -6146,7 +6260,7 @@
       html = '<div class="year-card">' + list.map(function (ev) {
         var sevMark = ev.severity >= 3 ? '<span class="sev-3">★ 핵심</span>' : '';
         var causalMark = ev.causalFrom ? '<span class="causal-chip">↳ 연쇄(' + esc(ev.causalFrom) + ')</span>' : '';
-        return '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">[' + esc(ev.macroLabel) + ' · 가정 기저율 연 ' + (ev.annualProb * 100).toFixed(1) + '%]</span>' + renderPeople(ev) + '</div></div>';
+        return '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '<br>' + esc(ev.ageAtEvent) + '세</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">[' + esc(ev.macroLabel) + ' · 가정 기저율 연 ' + (ev.annualProb * 100).toFixed(1) + '%]</span>' + renderPeople(ev) + '</div></div>';
       }).join('') + '</div>';
     } else {
       lastEv.periods.forEach(function (p) {
@@ -6157,7 +6271,7 @@
         evs.forEach(function (ev) {
           var sevMark = ev.severity >= 3 ? '<span class="sev-3">★ 핵심</span>' : '';
           var causalMark = ev.causalFrom ? '<span class="causal-chip">↳ 연쇄(' + esc(ev.causalFrom) + ')</span>' : '';
-          html += '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">(가정 기저율 연 ' + (ev.annualProb * 100).toFixed(1) + '%)</span>' + renderPeople(ev) + '</div></div>';
+          html += '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '<br>' + esc(ev.ageAtEvent) + '세</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">(가정 기저율 연 ' + (ev.annualProb * 100).toFixed(1) + '%)</span>' + renderPeople(ev) + '</div></div>';
         });
         html += '</div>';
       });
@@ -6180,6 +6294,8 @@
     var rawProf = PFS.profiler.analyze($('bio').value, {
       age: $('age').value || undefined,
       neighborhood: $('neighborhood').value,
+      targetUniversity: $('targetUniversity').value,
+      targetMajor: $('targetMajor').value,
       sibling: $('siblingRelation').value ? { relation: $('siblingRelation').value, age: $('siblingAge').value } : undefined,
       stage: $('stage').value || undefined,
       flags: mf,
@@ -6474,7 +6590,7 @@
           usage: '전국 통계 참고자료. 모델 입력이나 개인 확률 근거로 사용하지 않음.'
         }
       },
-      world: lastWorld.snapshot(), cohort: lastCohort, events: lastEv, playbackEvents: playbackEvents
+      details: detailSummaryLines(lastEv), world: lastWorld.snapshot(), cohort: lastCohort, events: lastEv, playbackEvents: playbackEvents
     }, 'future_log_v4.json');
   });
 

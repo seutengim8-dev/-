@@ -784,12 +784,23 @@
     }).join(' / ');
   }
 
+  var FICTIONAL_UNIVERSITIES = ['가상 새봄대학교', '가상 누리대학교', '가상 가람대학교', '가상 다온대학교'];
+  var ASSUMED_MAJORS = ['컴퓨터공학과', '경영학과', '심리학과', '디자인학과', '기계공학과', '국어국문학과', '간호학과'];
+
+  function assumedMajor(rng, previous) {
+    var choices = ASSUMED_MAJORS.filter(function (name) { return name !== previous; });
+    return pickOne(rng, choices);
+  }
+
   function* generateEventsForWorldline(profile, worldline, opts, schedule) {
     var o = opts || {};
     var links = listCausalLinks();
     var intervention = o.intervention || null;
     var rng = rngApi.mulberry32(rngApi.mixSeed(worldline.worldlineSeed, 0x9e3779b9));
+    var educationRng = rngApi.mulberry32(rngApi.mixSeed(worldline.worldlineSeed, 0x71ed21));
     var trackPeople = createPersonTracker(worldline.worldlineSeed);
+    var education = null;
+    var targetMajorChanged = false;
     var state = Object.assign({
       isTeen: profile.stage === 'teen',
       isStudent: profile.stage === 'student',
@@ -873,6 +884,37 @@
         var evText = typeof chosen.text === 'function'
           ? chosen.text({ rng: rng, age: curAge, stage: stage, state: state })
           : String(chosen.text);
+        var peopleMatchText = evText;
+        if (chosen.id === 'tn_track_change') {
+          targetMajorChanged = true;
+          if (profile.educationGoal && profile.educationGoal.major) {
+            evText += ' 이후 학과는 기존 목표가 아닌 가상 설정으로 표시한다.';
+          }
+        }
+        var dateLabel = josa.formatDateKo(eventDate);
+        if (chosen.id === 'tn_univ_pass' || chosen.id === 'tn_univ_enter_check') {
+          var goal = profile.educationGoal || {};
+          education = {
+            school: goal.school || pickOne(educationRng, FICTIONAL_UNIVERSITIES),
+            schoolSource: goal.school ? goal.schoolSource : '가상 설정',
+            major: goal.major && !targetMajorChanged ? goal.major : assumedMajor(educationRng, targetMajorChanged ? goal.major : null),
+            majorSource: goal.major && !targetMajorChanged ? goal.majorSource : (targetMajorChanged && goal.major ? '가상 설정 (기존 목표 변경)' : '가상 설정'),
+            admissionType: chosen.id === 'tn_univ_pass' ? '수시 최종 합격' : '정시 추가 합격',
+            admissionDate: dateLabel,
+            status: chosen.id === 'tn_univ_pass' ? '입학 등록' : '진학 확정'
+          };
+          evText = education.school + ' (' + education.schoolSource + ') · ' + education.major + ' (' + education.majorSource + ') ' +
+            education.admissionType + '으로 ' + (chosen.id === 'tn_univ_pass' ? '입학 등록을 마쳤다.' : '진학을 확정했다.') +
+            ' 학교·학과는 시뮬레이션 가정이며 실제 개설 여부와 합격을 확인한 결과가 아니다.';
+        } else if (chosen.id === 'st_major_change' && education) {
+          var oldMajor = education.major;
+          education = Object.assign({}, education, { major: assumedMajor(educationRng, oldMajor), majorSource: '가상 설정', status: '전과' });
+          evText = education.school + ' · ' + oldMajor + '에서 ' + josa.attach(education.major, '으로/로') +
+            ' 전과했다. 새 학과는 가상 설정이며 실제 개설 여부는 확인하지 않았다.';
+        } else if (chosen.id === 'st_graduate' && education) {
+          education = Object.assign({}, education, { status: '졸업' });
+          evText = education.school + ' ' + education.major + '의 졸업 논문 심사를 통과해 졸업을 확정했다. 학교·학과는 시뮬레이션 설정이다.';
+        }
         var baseText = evText, textOccurrence = 2;
         while (usedTexts[evText]) evText = baseText + ' (' + (textOccurrence++) + '번째)';
 
@@ -885,7 +927,7 @@
         if (chosen.tag) tagLastPeriod[chosen.tag] = i;
 
         var stageBeforeEvent = stage;
-        var people = trackPeople(chosen, evText, state.inRelationship, state.isMarried);
+        var people = trackPeople(chosen, peopleMatchText, state.inRelationship, state.isMarried);
         if (chosen.effects) {
           for (var ek in chosen.effects) {
             if (ek === 'nextStage') stage = chosen.effects.nextStage;
@@ -893,7 +935,6 @@
           }
         }
 
-        var dateLabel = josa.formatDateKo(eventDate);
         var axisObj = cfg.AXES.filter(function (a) { return a.id === chosen.axis; })[0] || cfg.AXES[0];
         var occNum = idOccCount[chosen.id];
 
@@ -919,6 +960,8 @@
           macroId: macroId,
           macroLabel: macroLabel,
           text: evText,
+          education: (chosen.id === 'tn_univ_pass' || chosen.id === 'tn_univ_enter_check' ||
+            chosen.id === 'st_major_change' || chosen.id === 'st_graduate') && education ? Object.assign({}, education) : null,
           people: people,
           line: dateLabel + ' [' + axisObj.label + '] — ' + evText + (people.length ? ' (가상 인물: ' + describePeople(people) + ')' : '')
         };
@@ -961,7 +1004,7 @@
 
     return {
       initialState: initialStateSnapshot,
-      finalState: { age: finalEndAge, stage: stageLabel(stage), tags: summarizeStateFlags(state) },
+      finalState: { age: finalEndAge, stage: stageLabel(stage), tags: summarizeStateFlags(state), education: education ? Object.assign({}, education) : null },
       periods: periodsOut,
       events: flatEvents
     };

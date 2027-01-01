@@ -69,6 +69,77 @@ test('sibling age extraction distinguishes the user from a younger sibling', fun
   assert.throws(() => PFS.profiler.analyze('나는 17살이다.', { sibling: { relation: '동생', age: '' } }), /형제자매/);
 });
 
+test('education goals preserve input sources and only extract unambiguous personal goals', function () {
+  const bio = '나는 서울대학교 컴퓨터공학과에 가고 싶다.';
+  const inferred = PFS.profiler.analyze(bio).educationGoal;
+  assert.deepEqual(inferred, {
+    school: '서울대학교', major: '컴퓨터공학과',
+    schoolSource: '자기소개에서 추출', majorSource: '자기소개에서 추출'
+  });
+  const explicit = PFS.profiler.analyze(bio, { targetUniversity: '다른대학교', targetMajor: '수학과' }).educationGoal;
+  assert.equal(explicit.school, '다른대학교');
+  assert.equal(explicit.major, '수학과');
+  assert.equal(explicit.majorSource, '직접 입력');
+  assert.equal(PFS.profiler.analyze(bio, { targetUniversity: '다른대학교' }).educationGoal.major, null);
+  for (const text of [
+    '친구는 서울대학교 컴퓨터공학과 진학이 목표다.',
+    '서울대학교 컴퓨터공학과에 가고 싶지 않다.',
+    '서울대학교 컴퓨터공학과 재학생이다.',
+    '서울대학교 컴퓨터공학과와 연세대학교 수학과 진학이 목표다.'
+  ]) assert.equal(PFS.profiler.analyze(text).educationGoal, null);
+  assert.throws(() => PFS.profiler.analyze('', { targetUniversity: 'x'.repeat(101) }), /100자/);
+});
+
+test('admission details are reproducible, sourced, and consistent through major changes and graduation', function () {
+  const spec = PFS.engine.computeHorizonSpec(new Date(2027, 0, 1), 3650);
+  function run(seed, options) {
+    const profile = PFS.profiler.analyze('', Object.assign({ age: 17, stage: 'teen' }, options));
+    const worldline = PFS.engine.reintegrateWorldline(profile.latent, spec, seed, undefined, { initialState: profile.initialState });
+    return PFS.events.buildEventsForWorldline(profile, worldline, {});
+  }
+  const options = { targetUniversity: '테스트대학교', targetMajor: '컴퓨터공학과' };
+  const first = run(1, options);
+  const admission = first.events.find(event => event.id === 'tn_univ_pass');
+  const transfer = first.events.find(event => event.id === 'st_major_change');
+  const graduation = first.events.find(event => event.id === 'st_graduate');
+  assert.ok(admission && transfer && graduation);
+  assert.equal(admission.education.admissionType, '수시 최종 합격');
+  assert.equal(admission.education.school, options.targetUniversity);
+  assert.equal(admission.education.major, options.targetMajor);
+  assert.equal(admission.education.schoolSource, '직접 입력');
+  assert.match(admission.text, /실제 개설 여부와 합격을 확인한 결과가 아니다/);
+  assert.notEqual(transfer.education.major, admission.education.major);
+  assert.equal(transfer.education.school, admission.education.school);
+  assert.equal(graduation.education.major, transfer.education.major);
+  assert.equal(first.finalState.education.status, '졸업');
+  assert.deepEqual(run(1, options), first);
+  const named = run(1, { targetUniversity: '친구연인대학교', targetMajor: '수학과' });
+  assert.deepEqual(named.events.map(event => event.id), first.events.map(event => event.id));
+  assert.deepEqual(named.events.find(event => event.id === 'tn_univ_pass').people, []);
+
+  const regular = run(2, options).events.find(event => event.id === 'tn_univ_enter_check');
+  assert.ok(regular);
+  assert.equal(regular.education.admissionType, '정시 추가 합격');
+  assert.equal(regular.education.major, options.targetMajor);
+
+  const changedGoal = run(4, options);
+  const changedAdmission = changedGoal.events.find(event => event.id === 'tn_univ_pass');
+  assert.ok(changedGoal.events.some(event => event.id === 'tn_track_change'));
+  assert.equal(changedAdmission.education.majorSource, '가상 설정 (기존 목표 변경)');
+  assert.notEqual(changedAdmission.education.major, options.targetMajor);
+
+  for (const partial of [{}, { targetUniversity: '테스트대학교' }, { targetMajor: '수학과' }]) {
+    const event = run(1, partial).events.find(e => e.id === 'tn_univ_pass');
+    assert.ok(event);
+    assert.equal(event.education.schoolSource, partial.targetUniversity ? '직접 입력' : '가상 설정');
+    assert.equal(event.education.majorSource, partial.targetMajor ? '직접 입력' : '가상 설정');
+    if (!partial.targetUniversity) assert.match(event.education.school, /^가상 /);
+  }
+  const noAdmission = run(1, { age: 29, stage: 'worker' });
+  assert.equal(noAdmission.finalState.education, null);
+  assert.ok(noAdmission.events.every(event => event.education === null));
+});
+
 test('sibling marriage requires a known adult sibling in playback and cohort', function () {
   require('./family.pack.js');
   const entry = PFS.events.exportPackJSON('family').events.find(event => event.id === 'fam_sibling_event');
