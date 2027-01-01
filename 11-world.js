@@ -23,8 +23,17 @@
     return { mode: 'user', city: city, source: source, date: date, inflation: inflation, unemployment: unemployment };
   }
 
-  function create(seed, startDate, baseline) {
+  function create(seed, startDate, baseline, neighborhood) {
     var input = validateBaseline(baseline);
+    var location = null;
+    if (neighborhood !== undefined && neighborhood !== null) {
+      if (typeof neighborhood.name !== 'string' || !neighborhood.name.trim() ||
+          neighborhood.name.trim().length > 100 || /[\r\n]/.test(neighborhood.name) ||
+          typeof neighborhood.source !== 'string') {
+        throw new Error('유효한 동네 이름과 입력 출처가 필요합니다.');
+      }
+      location = { name: neighborhood.name.trim(), source: neighborhood.source };
+    }
     var start = startDate instanceof Date ? startDate.getTime() : Number(startDate);
     if (!Number.isFinite(start) || !Number.isFinite(seed)) throw new Error('유효하지 않은 세계 초기 설정입니다.');
     var rng = PFS.rng.mulberry32(PFS.rng.mixSeed(seed, 0x31a71c25));
@@ -36,6 +45,7 @@
     var people = {};
     var order = [];
     var nextTick = start + MONTH;
+    var self = { mood: 50, resources: 50, memoryCount: 0, memories: [] };
 
     function addPerson(person) {
       if (!people[person.id]) {
@@ -57,12 +67,15 @@
       if (person.memories.length > 6) person.memories.shift();
     }
 
-    addPerson({ id: 'resident-1', name: '가상 주민 민서', role: '이웃', traits: '이웃과 교류한다', interest: '지역 모임' });
-    addPerson({ id: 'resident-2', name: '가상 주민 하준', role: '상점 운영자', traits: '지역 상점을 운영한다', interest: '지역 경제' });
+    addPerson({ id: 'acquaintance-1', name: '가상 지인 민서', role: '지인', traits: '이야기를 나누는 것을 좋아한다', interest: '음악' });
+    addPerson({ id: 'acquaintance-2', name: '가상 지인 하준', role: '지인', traits: '새로운 경험에 관심이 많다', interest: '사진' });
 
     function snapshot() {
       return {
         baseline: Object.assign({}, input),
+        neighborhood: location ? Object.assign({}, location) : null,
+        self: { mood: self.mood, resources: self.resources, memoryCount: self.memoryCount,
+          memories: self.memories.map(function (m) { return Object.assign({}, m); }) },
         city: { economy: city.economy, society: city.society, services: city.services },
         people: order.map(function (id) {
           var p = people[id];
@@ -78,27 +91,34 @@
     function advance(timestamp) {
       var updates = [];
       while (nextTick <= timestamp) {
-        var a = people[order[Math.floor(rng() * order.length)]];
-        var otherIds = order.filter(function (id) { return id !== a.id; });
-        var b = people[otherIds[Math.floor(rng() * otherIds.length)]];
+        var person = people[order[Math.floor(rng() * order.length)]];
+        var places = [
+          { kind: 'local', label: location ? location.name + ' 근처' : '거주지 인근 (동네 미입력)' },
+          { kind: 'online', label: '온라인' },
+          { kind: 'other', label: '다른 지역의 만남 장소' },
+          { kind: 'travel', label: '여행지' },
+          { kind: 'transit', label: '이동 경로' }
+        ];
+        var place = places[Math.floor(rng() * places.length)];
         var surprise = rng() < 0.25;
-        var helpful = surprise ? rng() < 0.5 : rng() < clamp((a.trust + a.mood + city.society) / 3) / 100;
+        var helpful = surprise ? rng() < 0.5 : rng() < clamp((person.trust + self.mood + city.society) / 3) / 100;
         var amount = surprise ? 7 : 2;
         var change = helpful ? amount : -amount;
-        a.mood = clamp(a.mood + change * 0.5);
-        b.mood = clamp(b.mood + change);
-        a.trust = clamp(a.trust + change * 0.5);
-        b.trust = clamp(b.trust + change);
-        a.resources = clamp(a.resources + (city.economy - 50) * 0.03 + change * 0.2);
-        b.resources = clamp(b.resources + (city.economy - 50) * 0.02 + change * 0.2);
-        city.economy = clamp(city.economy + (a.resources - 50) * 0.03 + change * 0.15);
-        city.society = clamp(city.society + change * 0.3 + (b.trust - 50) * 0.02);
+        self.mood = clamp(self.mood + change);
+        self.resources = clamp(self.resources + (city.economy - 50) * 0.02 + change * 0.2);
+        person.mood = clamp(person.mood + change * 0.5);
+        person.trust = clamp(person.trust + change);
+        person.resources = clamp(person.resources + change * 0.2);
+        city.economy = clamp(city.economy + (self.resources - 50) * 0.03 + change * 0.15);
+        city.society = clamp(city.society + change * 0.3 + (person.trust - 50) * 0.02);
         city.services = clamp(city.services + (city.economy - 50) * 0.03 + (city.society - 50) * 0.02);
-        var text = a.name + '와(과) ' + b.name + (helpful ? '이(가) 서로 도움을 주고받았다.' : ' 사이에 갈등이 생겼다.');
+        var text = '나는 ' + place.label + '에서 ' + person.name +
+          (helpful ? '와(과) 서로 도움을 주고받았다.' : '와(과) 의견 차이를 겪었다.');
         if (surprise) text = '예상 밖의 일: ' + text;
-        remember(a, nextTick, text, change * 0.5);
-        remember(b, nextTick, text, change);
-        updates.push({ timestamp: nextTick, text: text, surprise: surprise, participants: [a.id, b.id],
+        remember(self, nextTick, text, change);
+        remember(person, nextTick, text, change * 0.5);
+        updates.push({ timestamp: nextTick, text: text, surprise: surprise, location: Object.assign({}, place),
+          participants: ['self', person.id],
           city: { economy: city.economy, society: city.society, services: city.services } });
         nextTick += MONTH;
       }
@@ -108,9 +128,9 @@
     function weightForEvent(event) {
       var signal = event.axis === 'finance' || event.axis === 'work' ? city.economy - 50 :
         (event.axis === 'relation' ? city.society - 50 : city.services - 50);
+      signal += (event.axis === 'finance' || event.axis === 'work' ? self.resources : self.mood) - 50;
       if (event.axis === 'relation') {
-        var relations = order.filter(function (id) { return id.indexOf('person-') === 0; });
-        if (relations.length) signal += relations.reduce(function (sum, id) { return sum + people[id].trust - 50; }, 0) / relations.length;
+        if (order.length) signal += order.reduce(function (sum, id) { return sum + people[id].trust - 50; }, 0) / order.length;
       }
       var direction = event.tone === 'pos' ? 1 : (event.tone === 'neg' ? -1 : 0);
       return Math.max(0.5, Math.min(1.5, 1 + direction * signal / 200));
@@ -118,6 +138,9 @@
 
     function observeEvent(event) {
       var change = event.tone === 'pos' ? 4 : (event.tone === 'neg' ? -4 : 0);
+      self.mood = clamp(self.mood + change * 0.5);
+      if (event.axis === 'finance' || event.axis === 'work') self.resources = clamp(self.resources + change);
+      remember(self, event.timestamp, event.text, change);
       var affected = (event.people || []).map(function (item) {
         var p = addPerson(item);
         p.trust = clamp(p.trust + change);
@@ -128,7 +151,8 @@
       if (event.axis === 'finance' || event.axis === 'work') city.economy = clamp(city.economy + change * 0.25);
       if (event.axis === 'relation') city.society = clamp(city.society + change * 0.25);
       if (event.axis === 'health') city.services = clamp(city.services + change * 0.25);
-      return { people: affected, city: { economy: city.economy, society: city.society, services: city.services } };
+      return { self: { mood: self.mood, resources: self.resources, memoryCount: self.memoryCount },
+        people: affected, city: { economy: city.economy, society: city.society, services: city.services } };
     }
 
     return Object.freeze({ advance: advance, weightForEvent: weightForEvent, observeEvent: observeEvent, snapshot: snapshot });

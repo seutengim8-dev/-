@@ -76,7 +76,8 @@
       if (win.PFS.storage.loadSavedBio() !== doc.getElementById('bio').value) throw new Error('자기소개 저장 실패');
       doc.getElementById('clearBioBtn').click();
       if (win.PFS.storage.loadSavedBio() !== null) throw new Error('자기소개 재삭제 실패');
-      doc.getElementById('bio').value = '나는 연나이 17살이고 나보다 4살 어린 동생이 한 명 있다. 빚이 많다. 돈이 없다';
+      doc.getElementById('bio').value = '나는 연나이 17살이고 나보다 4살 어린 동생이 한 명 있다. 연남동에 살고 있다. 빚이 많다. 돈이 없다';
+      doc.getElementById('neighborhood').value = '망원동';
       doc.getElementById('siblingAge').value = '13';
       doc.getElementById('runBtn').click();
       if (doc.getElementById('status').textContent.indexOf('관계와 현재 나이') === -1) throw new Error('형제자매 부분 입력 검증 실패');
@@ -136,7 +137,8 @@
           }
           if (doc.getElementById('predictionSummary').textContent.indexOf('자기소개 기반 모델 지표') === -1 ||
               doc.getElementById('predictionSummary').textContent.indexOf('별도 사건 확률 코호트') === -1 ||
-              doc.getElementById('predictionSummary').textContent.indexOf('동생, 현재 13세') === -1) {
+              doc.getElementById('predictionSummary').textContent.indexOf('동생, 현재 13세') === -1 ||
+              doc.getElementById('predictionSummary').textContent.indexOf('망원동 (직접 입력)') === -1) {
             finish(false, '모델 지표 또는 실행 횟수 설명 누락');
             return;
           }
@@ -188,6 +190,11 @@
             if (!data.world || data.world.baseline.city !== '테스트 지역' ||
                 !data.playbackEvents.some(function (e) { return e.worldUpdates && e.worldUpdates.length; }) ||
                 doc.getElementById('worldSummary').textContent.indexOf('기억') === -1) throw new Error('사회 상태 또는 기억 누락');
+            var interactions = data.playbackEvents.reduce(function (all, e) { return all.concat(e.worldUpdates || []); }, []);
+            if (data.world.neighborhood.name !== '망원동' || !data.world.self.memoryCount ||
+                doc.getElementById('worldSummary').textContent.indexOf('망원동') === -1 ||
+                !interactions.every(function (u) { return u.participants[0] === 'self'; }) ||
+                !interactions.some(function (u) { return u.location.kind !== 'local'; })) throw new Error('사용자 중심 지역·다양한 장소 누락');
             doc.getElementById('worldInflation').value = '5';
             doc.getElementById('saveWorldBtn').click();
             if (data.world.baseline.inflation !== 2 || JSON.parse(win.localStorage.getItem('pfs_world_baseline_v1')).inflation !== 5) throw new Error('기준 갱신 또는 실행 시점 보존 실패');

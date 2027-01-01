@@ -97,6 +97,11 @@
       <button id="clearBioBtn" class="sec mini" type="button">저장된 자기소개 삭제</button>
     </div>
     <div id="bioStatus" class="status">저장된 자기소개가 없습니다. 위 내용은 예시이며, 저장을 선택하면 이 브라우저에만 남습니다.</div>
+    <div style="margin-top:10px;">
+      <label for="neighborhood">내 동네 이름 (선택 · 예: 연남동)</label>
+      <input id="neighborhood" type="text" maxlength="100" placeholder="미입력 시 자기소개에서 명확한 동네 이름만 찾음" />
+      <div class="status">동네 이름은 배경일 뿐 만남 장소를 제한하지 않습니다. 통계 기준 지역과 별개이며 이 입력칸은 자동 저장하지 않습니다.</div>
+    </div>
 
     <div class="grid-4">
       <div>
@@ -315,9 +320,9 @@
     <div id="abPanel" style="display:none;margin:10px 0;"></div>
     <div id="scenarioRow" class="pill-row" style="margin:10px 0;"></div>
 
-    <div class="sec-title"><span>가상 도시와 인물의 최종 상태</span></div>
+    <div class="sec-title"><span>나와 주변 인물의 가상 상태</span></div>
     <div id="worldSummary" class="meta-item"></div>
-    <p class="status">도시 지표와 인물 상태는 0~100의 가상 지수입니다. 30일마다 주민이 상호작용하고 기억을 남기며, 가끔 예상 밖의 일이 발생합니다. 도시와 관계 기억은 이후 주요 사건의 발생 확률 조정계수에 영향을 줍니다. 별도 코호트 확률과 사전 계산된 4축 세계선은 이 사회 모델을 반영하지 않습니다.</p>
+    <p class="status">나와 가상 인물이 30일마다 동네 안팎이나 온라인에서 상호작용하고 기억을 남깁니다. 개인 기분·자원과 지역 지수는 별도의 0~100 가상 상태이며 이후 주요 사건의 확률 조정계수에 영향을 줍니다. 이미 계산된 4축 세계선과 별도 사건 확률 코호트에는 반영되지 않습니다. 인물과 만남은 실제 사실이 아닙니다.</p>
 
     <div class="sec-title"><span>입력 해석과 영역별 모델 전망</span></div>
     <div id="predictionSummary" class="meta-item"></div>
@@ -428,8 +433,12 @@
     if (!world) return [];
     var snap = world.snapshot();
     return [
-      '기준: ' + baselineLabel(snap.baseline),
-      '가상 지수: 경제 ' + snap.city.economy.toFixed(1) + ' · 사회 ' + snap.city.society.toFixed(1) + ' · 서비스 ' + snap.city.services.toFixed(1)
+      '내 동네: ' + (snap.neighborhood ? snap.neighborhood.name + ' (' + snap.neighborhood.source + ')' : '미입력'),
+      '나의 가상 상태: 기분 ' + snap.self.mood.toFixed(1) + ' · 자원 ' + snap.self.resources.toFixed(1) +
+        ' · 기억 ' + snap.self.memoryCount + '건' +
+        (snap.self.memories.length ? ' · 최근 기억: ' + snap.self.memories.map(function (m) { return m.text; }).join(' / ') : ''),
+      '통계 기준: ' + baselineLabel(snap.baseline),
+      (snap.neighborhood ? snap.neighborhood.name : '동네 미입력') + ' 배경의 가상 지수: 경제 ' + snap.city.economy.toFixed(1) + ' · 사회 ' + snap.city.society.toFixed(1) + ' · 서비스 ' + snap.city.services.toFixed(1)
     ].concat(snap.people.map(function (p) {
       return p.role + ' ' + p.name + ' · 기분 ' + p.mood.toFixed(1) + ' · 자원 ' + p.resources.toFixed(1) +
         ' · 신뢰 ' + p.trust.toFixed(1) + ' · 기억 ' + p.memoryCount + '건' +
@@ -495,6 +504,7 @@
     });
     return [
       '나이 ' + profile.age + '세 (' + (evidence.ageSource || '출처 미상') + '), 신분 ' + (stage ? stage.label : profile.stage) + ' (' + (evidence.stageSource || '출처 미상') + ')',
+      '내 동네: ' + (profile.neighborhood ? profile.neighborhood.name + ' (' + profile.neighborhood.source + ')' : '미입력 · 이름을 추측하지 않음'),
       profile.sibling ? '형제자매 사건 대상: ' + profile.sibling.relation + ', 현재 ' + profile.sibling.age + '세 (' + profile.sibling.source + ')' :
         '형제자매 나이 미확인: 형제자매 결혼 사건은 생성하지 않습니다.',
       '자기소개 키워드로 감지한 분야: ' + (profile.domains.length ? profile.domains.map(function (d) { return d.label; }).join(', ') : '없음'),
@@ -699,7 +709,7 @@
     ['abBtn', 'rerunBtn', 'bmBtn', 'copyBtn', 'csvBtn', 'txtBtn', 'jsonBtn', 'savePredBtn'].forEach(function (id) { $(id).disabled = true; });
     try {
       var stream = PFS.events.createEventStream(profile, worldline, { enabledPacks: enabledPacks, intervention: intervention });
-      lastWorld = PFS.world.create(worldline.worldlineSeed, lastSpec.startDate, lastBaseline);
+      lastWorld = PFS.world.create(worldline.worldlineSeed, lastSpec.startDate, lastBaseline, profile.neighborhood);
       cancelFn = PFS.playback.run(stream, worldline, profile.initialState, lastSpec.startDate, lastSpec.endDate, {
         latent: profile.latent,
         world: lastWorld,
@@ -795,7 +805,7 @@
       '[상태] ' + evRes.initialState.age + '세 ' + evRes.initialState.stage + ' -> ' + evRes.finalState.age + '세 ' + evRes.finalState.stage,
       '[모델 설명] 기저율과 조정계수는 출처 미확인 가정이며 실제 개인 확률이 아닙니다. 표본오차 구간은 모델 오류를 포함하지 않습니다.',
       '[입력과 전망] ' + profileSummary(lastProfile, lastCohort).join('\n'),
-      '[가상 도시와 인물] ' + worldSummaryLines(lastWorld).join('\n'),
+      '[나와 주변 인물의 가상 상태] ' + worldSummaryLines(lastWorld).join('\n'),
       '[모델 사건 빈도] ' + (lastCohort && lastCohort.items || []).map(function (item) {
         return item.label + ': ' + item.probabilityPct + '% (' + item.hitCount + '/' + lastCohort.cohortRuns +
           ', 표본오차 구간 ' + item.simulationIntervalPct.join('~') + '%, 가정 기저율 연 ' + item.annualProbPct + '%)';
@@ -934,6 +944,7 @@
     if ($('chkPet').checked) mf.hasPet = true;
     var rawProf = PFS.profiler.analyze($('bio').value, {
       age: $('age').value || undefined,
+      neighborhood: $('neighborhood').value,
       sibling: $('siblingRelation').value ? { relation: $('siblingRelation').value, age: $('siblingAge').value } : undefined,
       stage: $('stage').value || undefined,
       flags: mf,

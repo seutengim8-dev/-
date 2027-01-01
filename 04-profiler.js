@@ -111,6 +111,32 @@
     return null;
   }
 
+  function extractNeighborhood(text, manualNeighborhood) {
+    var manual = String(manualNeighborhood || '').trim();
+    if (manual) {
+      if (manual.length > 100 || /[\r\n]/.test(manual)) throw new Error('동네 이름은 한 줄 100자 이내로 입력하세요.');
+      return { name: manual, source: '직접 입력' };
+    }
+    var s = String(text || '');
+    var patterns = [
+      /(?:동네|거주지|사는\s*곳)(?:는|은|이|가|\s*[:：])\s*([가-힣A-Za-z0-9·-]{1,30}(?:동|읍|면|리))(?=\s|[.,!?;]|이(?:다|야|고|며|에|라)|입니|$)/g,
+      /([가-힣A-Za-z0-9·-]{1,30}(?:동|읍|면|리))\s*(?:에|에서)\s*(?:살고|살아|살며|산다|삽니다|거주)/g
+    ];
+    var matches = [];
+    patterns.forEach(function (pattern) {
+      var match;
+      while ((match = pattern.exec(s)) !== null) {
+        var prefix = s.slice(0, match.index).split(/[.!?;,\n]/).pop();
+        var remainder = s.slice(pattern.lastIndex).split(/[.!?;,\n]/)[0];
+        if (/(?:친구|지인|동생|형제|자매|부모|어머니|아버지|오빠|언니|누나|그녀|그는)/.test(prefix) &&
+            !/(?:나는|제가|저는|내가)\s*$/.test(prefix)) continue;
+        if (/(?:아니|아님|않|없|싶|예정|계획|희망|살았|살던)/.test(remainder)) continue;
+        if (matches.indexOf(match[1]) === -1) matches.push(match[1]);
+      }
+    });
+    return matches.length === 1 ? { name: matches[0], source: '자기소개에서 추출' } : null;
+  }
+
   function detectStage(lowerText, age, manualStage) {
     var allowed = { teen: 1, student: 1, jobseek: 1, worker: 1, business: 1 };
     if (manualStage && allowed[manualStage]) return manualStage;
@@ -440,6 +466,7 @@
       stage: stage,
       inputEvidence: { ageSource: ageSource, stageSource: stageSource },
       sibling: extractSibling(normalized, age, ageSource, opts.sibling),
+      neighborhood: extractNeighborhood(normalized, opts.neighborhood),
       initialFlags: initialFlags,
       domains: domains,
       domainKeys: domains.map(function (d) { return d.key; }),

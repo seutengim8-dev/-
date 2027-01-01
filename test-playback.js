@@ -534,6 +534,21 @@ test('world baseline validates source and affects modeled economy without claimi
   assert.ok(a.snapshot().city.economy > b.snapshot().city.economy);
   assert.ok(a.weightForEvent({ axis: 'finance', tone: 'pos' }) > b.weightForEvent({ axis: 'finance', tone: 'pos' }));
   assert.equal(a.snapshot().baseline.source, baseline.source);
+  assert.equal(a.snapshot().neighborhood, null);
+});
+
+test('neighborhood comes from explicit input or unambiguous residence text, not the statistical baseline', function () {
+  const analyze = PFS.profiler.analyze;
+  assert.deepEqual(analyze('17살이고 연남동에 살고 있다.').neighborhood, { name: '연남동', source: '자기소개에서 추출' });
+  assert.deepEqual(analyze('동네는 연남동이다.').neighborhood, { name: '연남동', source: '자기소개에서 추출' });
+  assert.equal(analyze('연남동에 살고 있지 않다.').neighborhood, null);
+  assert.equal(analyze('연남동에 살고 싶다.').neighborhood, null);
+  assert.equal(analyze('친구가 연남동에 살고 있다.').neighborhood, null);
+  assert.equal(analyze('연남동에 살고 있다. 망원동에 살고 있다.').neighborhood, null);
+  assert.equal(analyze('연남동에 가끔 놀러 간다.').neighborhood, null);
+  assert.deepEqual(analyze('연남동에 살고 있다.', { neighborhood: '망원동' }).neighborhood,
+    { name: '망원동', source: '직접 입력' });
+  assert.throws(() => analyze('17살', { neighborhood: 'x'.repeat(101) }), /동네/);
 });
 
 test('world interactions and character memories influence later events reproducibly', function () {
@@ -553,10 +568,34 @@ test('world interactions and character memories influence later events reproduci
     assert.equal(updates.length, 12);
     assert.ok(updates.some(function (u) { return u.surprise; }));
     assert.ok(updates.every(function (u) { return u.participants.length === 2; }));
+    assert.ok(updates.every(function (u) { return u.participants[0] === 'self' && u.text.includes('나는 '); }));
+    assert.equal(world.snapshot().self.memoryCount, 22);
     assert.ok(world.snapshot().people.every(function (p) { return p.mood >= 0 && p.mood <= 100; }));
     return { updates: updates, snapshot: world.snapshot() };
   }
   assert.deepEqual(run(), run());
+});
+
+test('personal interactions use the named neighborhood as well as other locations', function () {
+  const start = new Date(2027, 0, 1);
+  const place = { name: '연남동', source: '직접 입력' };
+  function run() {
+    const world = PFS.world.create(7, start, undefined, place);
+    const before = world.weightForEvent({ axis: 'relation', tone: 'pos' });
+    const updates = world.advance(start.getTime() + 720 * 86400000);
+    const snapshot = world.snapshot();
+    assert.deepEqual(snapshot.neighborhood, place);
+    assert.equal(snapshot.self.memoryCount, updates.length);
+    assert.equal(snapshot.self.memories.length, 6);
+    assert.ok(updates.some(update => update.location.kind === 'local' && update.text.includes('연남동')));
+    assert.ok(updates.some(update => update.location.kind !== 'local' && !update.text.includes('연남동')));
+    assert.ok(updates.every(update => update.participants[0] === 'self'));
+    assert.notEqual(world.weightForEvent({ axis: 'relation', tone: 'pos' }), before);
+    assert.ok(snapshot.people.every(person => person.role !== '이웃'));
+    return { updates, snapshot };
+  }
+  assert.deepEqual(run(), run());
+  assert.throws(() => PFS.world.create(7, start, undefined, { name: '', source: '직접 입력' }), /동네/);
 });
 
 test('major event selection incorporates the current world weights', function () {

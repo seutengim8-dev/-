@@ -97,6 +97,11 @@
       <button id="clearBioBtn" class="sec mini" type="button">저장된 자기소개 삭제</button>
     </div>
     <div id="bioStatus" class="status">저장된 자기소개가 없습니다. 위 내용은 예시이며, 저장을 선택하면 이 브라우저에만 남습니다.</div>
+    <div style="margin-top:10px;">
+      <label for="neighborhood">내 동네 이름 (선택 · 예: 연남동)</label>
+      <input id="neighborhood" type="text" maxlength="100" placeholder="미입력 시 자기소개에서 명확한 동네 이름만 찾음" />
+      <div class="status">동네 이름은 배경일 뿐 만남 장소를 제한하지 않습니다. 통계 기준 지역과 별개이며 이 입력칸은 자동 저장하지 않습니다.</div>
+    </div>
 
     <div class="grid-4">
       <div>
@@ -315,9 +320,9 @@
     <div id="abPanel" style="display:none;margin:10px 0;"></div>
     <div id="scenarioRow" class="pill-row" style="margin:10px 0;"></div>
 
-    <div class="sec-title"><span>가상 도시와 인물의 최종 상태</span></div>
+    <div class="sec-title"><span>나와 주변 인물의 가상 상태</span></div>
     <div id="worldSummary" class="meta-item"></div>
-    <p class="status">도시 지표와 인물 상태는 0~100의 가상 지수입니다. 30일마다 주민이 상호작용하고 기억을 남기며, 가끔 예상 밖의 일이 발생합니다. 도시와 관계 기억은 이후 주요 사건의 발생 확률 조정계수에 영향을 줍니다. 별도 코호트 확률과 사전 계산된 4축 세계선은 이 사회 모델을 반영하지 않습니다.</p>
+    <p class="status">나와 가상 인물이 30일마다 동네 안팎이나 온라인에서 상호작용하고 기억을 남깁니다. 개인 기분·자원과 지역 지수는 별도의 0~100 가상 상태이며 이후 주요 사건의 확률 조정계수에 영향을 줍니다. 이미 계산된 4축 세계선과 별도 사건 확률 코호트에는 반영되지 않습니다. 인물과 만남은 실제 사실이 아닙니다.</p>
 
     <div class="sec-title"><span>입력 해석과 영역별 모델 전망</span></div>
     <div id="predictionSummary" class="meta-item"></div>
@@ -1220,6 +1225,32 @@
     return null;
   }
 
+  function extractNeighborhood(text, manualNeighborhood) {
+    var manual = String(manualNeighborhood || '').trim();
+    if (manual) {
+      if (manual.length > 100 || /[\r\n]/.test(manual)) throw new Error('동네 이름은 한 줄 100자 이내로 입력하세요.');
+      return { name: manual, source: '직접 입력' };
+    }
+    var s = String(text || '');
+    var patterns = [
+      /(?:동네|거주지|사는\s*곳)(?:는|은|이|가|\s*[:：])\s*([가-힣A-Za-z0-9·-]{1,30}(?:동|읍|면|리))(?=\s|[.,!?;]|이(?:다|야|고|며|에|라)|입니|$)/g,
+      /([가-힣A-Za-z0-9·-]{1,30}(?:동|읍|면|리))\s*(?:에|에서)\s*(?:살고|살아|살며|산다|삽니다|거주)/g
+    ];
+    var matches = [];
+    patterns.forEach(function (pattern) {
+      var match;
+      while ((match = pattern.exec(s)) !== null) {
+        var prefix = s.slice(0, match.index).split(/[.!?;,\n]/).pop();
+        var remainder = s.slice(pattern.lastIndex).split(/[.!?;,\n]/)[0];
+        if (/(?:친구|지인|동생|형제|자매|부모|어머니|아버지|오빠|언니|누나|그녀|그는)/.test(prefix) &&
+            !/(?:나는|제가|저는|내가)\s*$/.test(prefix)) continue;
+        if (/(?:아니|아님|않|없|싶|예정|계획|희망|살았|살던)/.test(remainder)) continue;
+        if (matches.indexOf(match[1]) === -1) matches.push(match[1]);
+      }
+    });
+    return matches.length === 1 ? { name: matches[0], source: '자기소개에서 추출' } : null;
+  }
+
   function detectStage(lowerText, age, manualStage) {
     var allowed = { teen: 1, student: 1, jobseek: 1, worker: 1, business: 1 };
     if (manualStage && allowed[manualStage]) return manualStage;
@@ -1549,6 +1580,7 @@
       stage: stage,
       inputEvidence: { ageSource: ageSource, stageSource: stageSource },
       sibling: extractSibling(normalized, age, ageSource, opts.sibling),
+      neighborhood: extractNeighborhood(normalized, opts.neighborhood),
       initialFlags: initialFlags,
       domains: domains,
       domainKeys: domains.map(function (d) { return d.key; }),
@@ -5073,8 +5105,17 @@
     return { mode: 'user', city: city, source: source, date: date, inflation: inflation, unemployment: unemployment };
   }
 
-  function create(seed, startDate, baseline) {
+  function create(seed, startDate, baseline, neighborhood) {
     var input = validateBaseline(baseline);
+    var location = null;
+    if (neighborhood !== undefined && neighborhood !== null) {
+      if (typeof neighborhood.name !== 'string' || !neighborhood.name.trim() ||
+          neighborhood.name.trim().length > 100 || /[\r\n]/.test(neighborhood.name) ||
+          typeof neighborhood.source !== 'string') {
+        throw new Error('유효한 동네 이름과 입력 출처가 필요합니다.');
+      }
+      location = { name: neighborhood.name.trim(), source: neighborhood.source };
+    }
     var start = startDate instanceof Date ? startDate.getTime() : Number(startDate);
     if (!Number.isFinite(start) || !Number.isFinite(seed)) throw new Error('유효하지 않은 세계 초기 설정입니다.');
     var rng = PFS.rng.mulberry32(PFS.rng.mixSeed(seed, 0x31a71c25));
@@ -5086,6 +5127,7 @@
     var people = {};
     var order = [];
     var nextTick = start + MONTH;
+    var self = { mood: 50, resources: 50, memoryCount: 0, memories: [] };
 
     function addPerson(person) {
       if (!people[person.id]) {
@@ -5107,12 +5149,15 @@
       if (person.memories.length > 6) person.memories.shift();
     }
 
-    addPerson({ id: 'resident-1', name: '가상 주민 민서', role: '이웃', traits: '이웃과 교류한다', interest: '지역 모임' });
-    addPerson({ id: 'resident-2', name: '가상 주민 하준', role: '상점 운영자', traits: '지역 상점을 운영한다', interest: '지역 경제' });
+    addPerson({ id: 'acquaintance-1', name: '가상 지인 민서', role: '지인', traits: '이야기를 나누는 것을 좋아한다', interest: '음악' });
+    addPerson({ id: 'acquaintance-2', name: '가상 지인 하준', role: '지인', traits: '새로운 경험에 관심이 많다', interest: '사진' });
 
     function snapshot() {
       return {
         baseline: Object.assign({}, input),
+        neighborhood: location ? Object.assign({}, location) : null,
+        self: { mood: self.mood, resources: self.resources, memoryCount: self.memoryCount,
+          memories: self.memories.map(function (m) { return Object.assign({}, m); }) },
         city: { economy: city.economy, society: city.society, services: city.services },
         people: order.map(function (id) {
           var p = people[id];
@@ -5128,27 +5173,34 @@
     function advance(timestamp) {
       var updates = [];
       while (nextTick <= timestamp) {
-        var a = people[order[Math.floor(rng() * order.length)]];
-        var otherIds = order.filter(function (id) { return id !== a.id; });
-        var b = people[otherIds[Math.floor(rng() * otherIds.length)]];
+        var person = people[order[Math.floor(rng() * order.length)]];
+        var places = [
+          { kind: 'local', label: location ? location.name + ' 근처' : '거주지 인근 (동네 미입력)' },
+          { kind: 'online', label: '온라인' },
+          { kind: 'other', label: '다른 지역의 만남 장소' },
+          { kind: 'travel', label: '여행지' },
+          { kind: 'transit', label: '이동 경로' }
+        ];
+        var place = places[Math.floor(rng() * places.length)];
         var surprise = rng() < 0.25;
-        var helpful = surprise ? rng() < 0.5 : rng() < clamp((a.trust + a.mood + city.society) / 3) / 100;
+        var helpful = surprise ? rng() < 0.5 : rng() < clamp((person.trust + self.mood + city.society) / 3) / 100;
         var amount = surprise ? 7 : 2;
         var change = helpful ? amount : -amount;
-        a.mood = clamp(a.mood + change * 0.5);
-        b.mood = clamp(b.mood + change);
-        a.trust = clamp(a.trust + change * 0.5);
-        b.trust = clamp(b.trust + change);
-        a.resources = clamp(a.resources + (city.economy - 50) * 0.03 + change * 0.2);
-        b.resources = clamp(b.resources + (city.economy - 50) * 0.02 + change * 0.2);
-        city.economy = clamp(city.economy + (a.resources - 50) * 0.03 + change * 0.15);
-        city.society = clamp(city.society + change * 0.3 + (b.trust - 50) * 0.02);
+        self.mood = clamp(self.mood + change);
+        self.resources = clamp(self.resources + (city.economy - 50) * 0.02 + change * 0.2);
+        person.mood = clamp(person.mood + change * 0.5);
+        person.trust = clamp(person.trust + change);
+        person.resources = clamp(person.resources + change * 0.2);
+        city.economy = clamp(city.economy + (self.resources - 50) * 0.03 + change * 0.15);
+        city.society = clamp(city.society + change * 0.3 + (person.trust - 50) * 0.02);
         city.services = clamp(city.services + (city.economy - 50) * 0.03 + (city.society - 50) * 0.02);
-        var text = a.name + '와(과) ' + b.name + (helpful ? '이(가) 서로 도움을 주고받았다.' : ' 사이에 갈등이 생겼다.');
+        var text = '나는 ' + place.label + '에서 ' + person.name +
+          (helpful ? '와(과) 서로 도움을 주고받았다.' : '와(과) 의견 차이를 겪었다.');
         if (surprise) text = '예상 밖의 일: ' + text;
-        remember(a, nextTick, text, change * 0.5);
-        remember(b, nextTick, text, change);
-        updates.push({ timestamp: nextTick, text: text, surprise: surprise, participants: [a.id, b.id],
+        remember(self, nextTick, text, change);
+        remember(person, nextTick, text, change * 0.5);
+        updates.push({ timestamp: nextTick, text: text, surprise: surprise, location: Object.assign({}, place),
+          participants: ['self', person.id],
           city: { economy: city.economy, society: city.society, services: city.services } });
         nextTick += MONTH;
       }
@@ -5158,9 +5210,9 @@
     function weightForEvent(event) {
       var signal = event.axis === 'finance' || event.axis === 'work' ? city.economy - 50 :
         (event.axis === 'relation' ? city.society - 50 : city.services - 50);
+      signal += (event.axis === 'finance' || event.axis === 'work' ? self.resources : self.mood) - 50;
       if (event.axis === 'relation') {
-        var relations = order.filter(function (id) { return id.indexOf('person-') === 0; });
-        if (relations.length) signal += relations.reduce(function (sum, id) { return sum + people[id].trust - 50; }, 0) / relations.length;
+        if (order.length) signal += order.reduce(function (sum, id) { return sum + people[id].trust - 50; }, 0) / order.length;
       }
       var direction = event.tone === 'pos' ? 1 : (event.tone === 'neg' ? -1 : 0);
       return Math.max(0.5, Math.min(1.5, 1 + direction * signal / 200));
@@ -5168,6 +5220,9 @@
 
     function observeEvent(event) {
       var change = event.tone === 'pos' ? 4 : (event.tone === 'neg' ? -4 : 0);
+      self.mood = clamp(self.mood + change * 0.5);
+      if (event.axis === 'finance' || event.axis === 'work') self.resources = clamp(self.resources + change);
+      remember(self, event.timestamp, event.text, change);
       var affected = (event.people || []).map(function (item) {
         var p = addPerson(item);
         p.trust = clamp(p.trust + change);
@@ -5178,7 +5233,8 @@
       if (event.axis === 'finance' || event.axis === 'work') city.economy = clamp(city.economy + change * 0.25);
       if (event.axis === 'relation') city.society = clamp(city.society + change * 0.25);
       if (event.axis === 'health') city.services = clamp(city.services + change * 0.25);
-      return { people: affected, city: { economy: city.economy, society: city.society, services: city.services } };
+      return { self: { mood: self.mood, resources: self.resources, memoryCount: self.memoryCount },
+        people: affected, city: { economy: city.economy, society: city.society, services: city.services } };
     }
 
     return Object.freeze({ advance: advance, weightForEvent: weightForEvent, observeEvent: observeEvent, snapshot: snapshot });
@@ -5612,8 +5668,12 @@
     if (!world) return [];
     var snap = world.snapshot();
     return [
-      '기준: ' + baselineLabel(snap.baseline),
-      '가상 지수: 경제 ' + snap.city.economy.toFixed(1) + ' · 사회 ' + snap.city.society.toFixed(1) + ' · 서비스 ' + snap.city.services.toFixed(1)
+      '내 동네: ' + (snap.neighborhood ? snap.neighborhood.name + ' (' + snap.neighborhood.source + ')' : '미입력'),
+      '나의 가상 상태: 기분 ' + snap.self.mood.toFixed(1) + ' · 자원 ' + snap.self.resources.toFixed(1) +
+        ' · 기억 ' + snap.self.memoryCount + '건' +
+        (snap.self.memories.length ? ' · 최근 기억: ' + snap.self.memories.map(function (m) { return m.text; }).join(' / ') : ''),
+      '통계 기준: ' + baselineLabel(snap.baseline),
+      (snap.neighborhood ? snap.neighborhood.name : '동네 미입력') + ' 배경의 가상 지수: 경제 ' + snap.city.economy.toFixed(1) + ' · 사회 ' + snap.city.society.toFixed(1) + ' · 서비스 ' + snap.city.services.toFixed(1)
     ].concat(snap.people.map(function (p) {
       return p.role + ' ' + p.name + ' · 기분 ' + p.mood.toFixed(1) + ' · 자원 ' + p.resources.toFixed(1) +
         ' · 신뢰 ' + p.trust.toFixed(1) + ' · 기억 ' + p.memoryCount + '건' +
@@ -5679,6 +5739,7 @@
     });
     return [
       '나이 ' + profile.age + '세 (' + (evidence.ageSource || '출처 미상') + '), 신분 ' + (stage ? stage.label : profile.stage) + ' (' + (evidence.stageSource || '출처 미상') + ')',
+      '내 동네: ' + (profile.neighborhood ? profile.neighborhood.name + ' (' + profile.neighborhood.source + ')' : '미입력 · 이름을 추측하지 않음'),
       profile.sibling ? '형제자매 사건 대상: ' + profile.sibling.relation + ', 현재 ' + profile.sibling.age + '세 (' + profile.sibling.source + ')' :
         '형제자매 나이 미확인: 형제자매 결혼 사건은 생성하지 않습니다.',
       '자기소개 키워드로 감지한 분야: ' + (profile.domains.length ? profile.domains.map(function (d) { return d.label; }).join(', ') : '없음'),
@@ -5883,7 +5944,7 @@
     ['abBtn', 'rerunBtn', 'bmBtn', 'copyBtn', 'csvBtn', 'txtBtn', 'jsonBtn', 'savePredBtn'].forEach(function (id) { $(id).disabled = true; });
     try {
       var stream = PFS.events.createEventStream(profile, worldline, { enabledPacks: enabledPacks, intervention: intervention });
-      lastWorld = PFS.world.create(worldline.worldlineSeed, lastSpec.startDate, lastBaseline);
+      lastWorld = PFS.world.create(worldline.worldlineSeed, lastSpec.startDate, lastBaseline, profile.neighborhood);
       cancelFn = PFS.playback.run(stream, worldline, profile.initialState, lastSpec.startDate, lastSpec.endDate, {
         latent: profile.latent,
         world: lastWorld,
@@ -5979,7 +6040,7 @@
       '[상태] ' + evRes.initialState.age + '세 ' + evRes.initialState.stage + ' -> ' + evRes.finalState.age + '세 ' + evRes.finalState.stage,
       '[모델 설명] 기저율과 조정계수는 출처 미확인 가정이며 실제 개인 확률이 아닙니다. 표본오차 구간은 모델 오류를 포함하지 않습니다.',
       '[입력과 전망] ' + profileSummary(lastProfile, lastCohort).join('\n'),
-      '[가상 도시와 인물] ' + worldSummaryLines(lastWorld).join('\n'),
+      '[나와 주변 인물의 가상 상태] ' + worldSummaryLines(lastWorld).join('\n'),
       '[모델 사건 빈도] ' + (lastCohort && lastCohort.items || []).map(function (item) {
         return item.label + ': ' + item.probabilityPct + '% (' + item.hitCount + '/' + lastCohort.cohortRuns +
           ', 표본오차 구간 ' + item.simulationIntervalPct.join('~') + '%, 가정 기저율 연 ' + item.annualProbPct + '%)';
@@ -6118,6 +6179,7 @@
     if ($('chkPet').checked) mf.hasPet = true;
     var rawProf = PFS.profiler.analyze($('bio').value, {
       age: $('age').value || undefined,
+      neighborhood: $('neighborhood').value,
       sibling: $('siblingRelation').value ? { relation: $('siblingRelation').value, age: $('siblingAge').value } : undefined,
       stage: $('stage').value || undefined,
       flags: mf,
