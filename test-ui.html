@@ -85,6 +85,33 @@
             finish(false, status + ' · ' + page + ' → ' + nextPage + ' · rows=' + rows);
             return;
           }
+          if (doc.getElementById('predictionSummary').textContent.indexOf('자기소개 기반 모델 지표') === -1 ||
+              doc.getElementById('predictionSummary').textContent.indexOf('별도 사건 확률 코호트') === -1) {
+            finish(false, '모델 지표 또는 실행 횟수 설명 누락');
+            return;
+          }
+          doc.getElementById('savePredBtn').click();
+          doc.getElementById('savePredBtn').click();
+          if (win.PFS.storage.loadPredictions().length !== 1) {
+            finish(false, '예측 중복 저장');
+            return;
+          }
+          var noEvent = doc.querySelector('#brierBox [data-brier-val="false"]');
+          var occurred = doc.querySelector('#brierBox [data-brier-val="true"]');
+          if (!noEvent || !noEvent.disabled || !occurred) {
+            finish(false, '예측 기간 전 미발생 판정 제한 누락');
+            return;
+          }
+          occurred.click();
+          if (win.PFS.storage.flattenResolvedPredictions().length !== 0) {
+            finish(false, '기간 종료 전 정확도 점수 포함');
+            return;
+          }
+          doc.querySelector('#brierBox [data-brier-val="unknown"]').click();
+          if (win.PFS.storage.loadPredictions()[0].items[0].occurred !== null) {
+            finish(false, '예측 결과 정정 실패');
+            return;
+          }
           var captured;
           win.Blob = function (parts) {
             this.text = function () { return Promise.resolve(parts.join('')); };

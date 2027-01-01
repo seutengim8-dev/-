@@ -115,11 +115,48 @@
 
   function loadPredictions() { return readArrayWithMigration(PRED_KEY, LEGACY_PRED_KEYS); }
 
+  function predictionEndTime(run) {
+    var value = run && run.endDateIso;
+    if (typeof value !== 'string') return null;
+    var dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+    var time = Date.parse(dateOnly ? value + 'T00:00:00Z' : value);
+    if (!Number.isFinite(time)) return null;
+    if (dateOnly) {
+      if (new Date(time).toISOString().slice(0, 10) !== value) return null;
+      return time + 86400000;
+    }
+    return time;
+  }
+
+  function predictionHorizonComplete(run) {
+    var end = predictionEndTime(run);
+    return end !== null && Date.now() >= end;
+  }
+
+  function predictionOutcomeEligible(run, item) {
+    if (!predictionHorizonComplete(run) || !item || typeof item.occurred !== 'boolean') return false;
+    if (item.occurred === false) {
+      var resolvedAt = Date.parse(item.resolvedAt);
+      return Number.isFinite(resolvedAt) && resolvedAt >= predictionEndTime(run);
+    }
+    return true;
+  }
+
   function savePredictionSet(runId, endDateIso, cohortItems) {
-    if (!Array.isArray(cohortItems) || !cohortItems.length) return false;
+    if (typeof runId !== 'string' || !runId || predictionEndTime({ endDateIso: endDateIso }) === null ||
+        !Array.isArray(cohortItems) || !cohortItems.length ||
+        cohortItems.some(function (item) {
+          return !item || !item.id || !Number.isFinite(item.probability) || item.probability < 0 || item.probability > 1;
+        })) return false;
+    var ids = Object.create(null);
+    for (var c = 0; c < cohortItems.length; c++) {
+      if (ids[cohortItems[c].id]) return false;
+      ids[cohortItems[c].id] = true;
+    }
     var list = loadPredictions();
+    if (list.some(function (run) { return run.runId === runId; })) return false;
     list.unshift({
-      runId: runId || ('run_' + Date.now()),
+      runId: runId,
       createdAt: new Date().toISOString(),
       endDateIso: endDateIso || null,
       items: cohortItems.map(function (it) {
@@ -137,13 +174,16 @@
   }
 
   function resolvePrediction(runId, eventId, occurredBool) {
+    if (occurredBool !== true && occurredBool !== false && occurredBool !== null) return false;
     var list = loadPredictions();
     var updated = false;
     for (var i = 0; i < list.length; i++) {
       if (list[i].runId !== runId) continue;
+      if (occurredBool === false && !predictionHorizonComplete(list[i])) return false;
       for (var j = 0; j < list[i].items.length; j++) {
         if (list[i].items[j].eventId === eventId) {
-          list[i].items[j].occurred = Boolean(occurredBool);
+          list[i].items[j].occurred = occurredBool;
+          list[i].items[j].resolvedAt = occurredBool === null ? null : new Date().toISOString();
           updated = true;
           break;
         }
@@ -156,12 +196,16 @@
   function flattenResolvedPredictions() {
     var runs = loadPredictions();
     var out = [];
+    var seen = {};
     for (var i = 0; i < runs.length; i++) {
       var items = runs[i].items || [];
       for (var j = 0; j < items.length; j++) {
-        if (typeof items[j].occurred === 'boolean') {
-          out.push({ predictedProb: items[j].predictedProb, occurred: items[j].occurred });
-        }
+        if (!runs[i].runId || !items[j].eventId) continue;
+        var key = JSON.stringify([runs[i].runId, items[j].eventId]);
+        if (seen[key]) continue;
+        seen[key] = true;
+        if (!predictionOutcomeEligible(runs[i], items[j])) continue;
+        out.push({ predictedProb: items[j].predictedProb, occurred: items[j].occurred });
       }
     }
     return out;
@@ -335,6 +379,8 @@
     saveRun: saveRun,
     clearHistory: clearHistory,
     loadPredictions: loadPredictions,
+    predictionHorizonComplete: predictionHorizonComplete,
+    predictionOutcomeEligible: predictionOutcomeEligible,
     savePredictionSet: savePredictionSet,
     resolvePrediction: resolvePrediction,
     flattenResolvedPredictions: flattenResolvedPredictions,

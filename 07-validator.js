@@ -259,6 +259,8 @@
     }
 
     for (var i = 0; i < list.length; i++) {
+      if (!list[i] || list[i].predictedProb === null || list[i].predictedProb === undefined ||
+          typeof list[i].predictedProb === 'boolean' || String(list[i].predictedProb).trim() === '') continue;
       var p = Number(list[i].predictedProb);
       if (!Number.isFinite(p) || p < 0 || p > 1) continue;
       if (typeof list[i].occurred !== 'boolean') continue;

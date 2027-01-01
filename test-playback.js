@@ -163,6 +163,65 @@ test('profile evidence distinguishes input from fallback assumptions', function 
   assert.equal(underage.inputEvidence.stageSource, '나이 기반 가정');
 });
 
+test('one million worldlines run for the requested horizon', async function () {
+  const profile = PFS.profiler.analyze('29세 직장인');
+  const spec = PFS.engine.computeHorizonSpec(new Date(2027, 0, 1), 30);
+  let lastProgress = 0;
+  const result = await new Promise(function (resolve) {
+    PFS.worker.runSimulation(profile.latent, spec,
+      { totalRuns: 1000000, masterSeed: 12345, initialState: profile.initialState },
+      function (done, total) { lastProgress = done; assert.equal(total, 1000000); },
+      resolve);
+  });
+  assert.equal(lastProgress, 1000000);
+  assert.equal(result.rank.totalRuns, 1000000);
+  assert.equal(result.worldline.timeline.length, spec.periods.length);
+});
+
+test('prediction scoring waits for the horizon and rejects unverified negative outcomes', function () {
+  const original = globalThis.localStorage;
+  const data = new Map();
+  globalThis.localStorage = {
+    setItem: function (key, value) { data.set(key, String(value)); },
+    getItem: function (key) { return data.has(key) ? data.get(key) : null; },
+    removeItem: function (key) { data.delete(key); }
+  };
+  try {
+    const now = Date.now();
+    const future = new Date(now + 60000).toISOString();
+    const past = new Date(now - 60000).toISOString();
+    const rows = [{ id: 'event_1', label: '사건', axis: 'work', probability: 0.38 }];
+    assert.equal(PFS.storage.savePredictionSet('future', future, rows), true);
+    assert.equal(PFS.storage.savePredictionSet('future', future, rows), false);
+    assert.equal(PFS.storage.resolvePrediction('future', 'event_1', false), false);
+    assert.equal(PFS.storage.resolvePrediction('future', 'event_1', true), true);
+    assert.deepEqual(PFS.storage.flattenResolvedPredictions(), []);
+    assert.equal(PFS.storage.resolvePrediction('future', 'event_1', null), true);
+    assert.equal(PFS.storage.loadPredictions()[0].items[0].occurred, null);
+    assert.equal(PFS.storage.savePredictionSet('past', past, rows), true);
+    assert.equal(PFS.storage.resolvePrediction('past', 'event_1', false), true);
+    assert.deepEqual(PFS.storage.flattenResolvedPredictions(), [{ predictedProb: 0.38, occurred: false }]);
+    assert.equal(PFS.storage.resolvePrediction('past', 'event_1', 'false'), false);
+
+    const legacy = [
+      { runId: 'legacy', endDateIso: '2020-01-01', items: [{ eventId: 'old', predictedProb: 0.4, occurred: false }] },
+      { runId: 'past', endDateIso: past, items: [{ eventId: 'event_1', predictedProb: 0.38, occurred: true }] }
+    ];
+    const current = PFS.storage.loadPredictions();
+    globalThis.localStorage.setItem(PFS.storage.PRED_KEY, JSON.stringify(current.concat(legacy)));
+    assert.deepEqual(PFS.storage.flattenResolvedPredictions(), [{ predictedProb: 0.38, occurred: false }]);
+    assert.equal(PFS.storage.resolvePrediction('legacy', 'old', false), true);
+    assert.equal(PFS.storage.flattenResolvedPredictions().length, 2);
+    assert.equal(PFS.validator.computeBrierScore([
+      { predictedProb: null, occurred: false }, { predictedProb: '', occurred: true },
+      { predictedProb: 0.38, occurred: false }
+    ]).count, 1);
+  } finally {
+    if (original === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = original;
+  }
+});
+
 test('core event settings retain configured probabilities and allowed months', function () {
   const catalog = PFS.events.getCatalogSnapshot();
   for (const [id, probability, months] of [

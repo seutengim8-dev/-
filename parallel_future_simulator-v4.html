@@ -332,6 +332,8 @@
     </div>
     <div id="reliabilityWrap" style="margin-bottom:8px;"></div>
     <div id="brierBox" class="status" style="margin-top:4px;">시뮬레이션 실행 후 "예측 검증 목록에 저장"을 눌러 실제 발생 여부를 기록하세요.</div>
+    <div id="brierMessage" class="status"></div>
+    <p class="status">사용자가 기록한 결과만 대상이며, 선택적으로 기록된 소수의 결과는 전체 정확도를 보증하지 않습니다. 미래 기간이 끝난 예측만 점수에 포함합니다.</p>
   </div>
 
   <div class="panel">
@@ -3997,6 +3999,8 @@
     }
 
     for (var i = 0; i < list.length; i++) {
+      if (!list[i] || list[i].predictedProb === null || list[i].predictedProb === undefined ||
+          typeof list[i].predictedProb === 'boolean' || String(list[i].predictedProb).trim() === '') continue;
       var p = Number(list[i].predictedProb);
       if (!Number.isFinite(p) || p < 0 || p > 1) continue;
       if (typeof list[i].occurred !== 'boolean') continue;
@@ -4200,11 +4204,48 @@
 
   function loadPredictions() { return readArrayWithMigration(PRED_KEY, LEGACY_PRED_KEYS); }
 
+  function predictionEndTime(run) {
+    var value = run && run.endDateIso;
+    if (typeof value !== 'string') return null;
+    var dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+    var time = Date.parse(dateOnly ? value + 'T00:00:00Z' : value);
+    if (!Number.isFinite(time)) return null;
+    if (dateOnly) {
+      if (new Date(time).toISOString().slice(0, 10) !== value) return null;
+      return time + 86400000;
+    }
+    return time;
+  }
+
+  function predictionHorizonComplete(run) {
+    var end = predictionEndTime(run);
+    return end !== null && Date.now() >= end;
+  }
+
+  function predictionOutcomeEligible(run, item) {
+    if (!predictionHorizonComplete(run) || !item || typeof item.occurred !== 'boolean') return false;
+    if (item.occurred === false) {
+      var resolvedAt = Date.parse(item.resolvedAt);
+      return Number.isFinite(resolvedAt) && resolvedAt >= predictionEndTime(run);
+    }
+    return true;
+  }
+
   function savePredictionSet(runId, endDateIso, cohortItems) {
-    if (!Array.isArray(cohortItems) || !cohortItems.length) return false;
+    if (typeof runId !== 'string' || !runId || predictionEndTime({ endDateIso: endDateIso }) === null ||
+        !Array.isArray(cohortItems) || !cohortItems.length ||
+        cohortItems.some(function (item) {
+          return !item || !item.id || !Number.isFinite(item.probability) || item.probability < 0 || item.probability > 1;
+        })) return false;
+    var ids = Object.create(null);
+    for (var c = 0; c < cohortItems.length; c++) {
+      if (ids[cohortItems[c].id]) return false;
+      ids[cohortItems[c].id] = true;
+    }
     var list = loadPredictions();
+    if (list.some(function (run) { return run.runId === runId; })) return false;
     list.unshift({
-      runId: runId || ('run_' + Date.now()),
+      runId: runId,
       createdAt: new Date().toISOString(),
       endDateIso: endDateIso || null,
       items: cohortItems.map(function (it) {
@@ -4222,13 +4263,16 @@
   }
 
   function resolvePrediction(runId, eventId, occurredBool) {
+    if (occurredBool !== true && occurredBool !== false && occurredBool !== null) return false;
     var list = loadPredictions();
     var updated = false;
     for (var i = 0; i < list.length; i++) {
       if (list[i].runId !== runId) continue;
+      if (occurredBool === false && !predictionHorizonComplete(list[i])) return false;
       for (var j = 0; j < list[i].items.length; j++) {
         if (list[i].items[j].eventId === eventId) {
-          list[i].items[j].occurred = Boolean(occurredBool);
+          list[i].items[j].occurred = occurredBool;
+          list[i].items[j].resolvedAt = occurredBool === null ? null : new Date().toISOString();
           updated = true;
           break;
         }
@@ -4241,12 +4285,16 @@
   function flattenResolvedPredictions() {
     var runs = loadPredictions();
     var out = [];
+    var seen = {};
     for (var i = 0; i < runs.length; i++) {
       var items = runs[i].items || [];
       for (var j = 0; j < items.length; j++) {
-        if (typeof items[j].occurred === 'boolean') {
-          out.push({ predictedProb: items[j].predictedProb, occurred: items[j].occurred });
-        }
+        if (!runs[i].runId || !items[j].eventId) continue;
+        var key = JSON.stringify([runs[i].runId, items[j].eventId]);
+        if (seen[key]) continue;
+        seen[key] = true;
+        if (!predictionOutcomeEligible(runs[i], items[j])) continue;
+        out.push({ predictedProb: items[j].predictedProb, occurred: items[j].occurred });
       }
     }
     return out;
@@ -4420,6 +4468,8 @@
     saveRun: saveRun,
     clearHistory: clearHistory,
     loadPredictions: loadPredictions,
+    predictionHorizonComplete: predictionHorizonComplete,
+    predictionOutcomeEligible: predictionOutcomeEligible,
     savePredictionSet: savePredictionSet,
     resolvePrediction: resolvePrediction,
     flattenResolvedPredictions: flattenResolvedPredictions,
@@ -5383,7 +5433,7 @@
 <script>
 (function () {
   'use strict';
-  var lastRes = null, baseRes = null, lastEv = null, lastProfile = null, lastSpec = null, lastCohort = null, lastRunId = null;
+  var lastRes = null, baseRes = null, lastEv = null, lastProfile = null, lastSpec = null, lastCohort = null, lastRunId = null, lastPredictionRunId = null;
   var lastText = '', activeAxis = 'all', activeScenario = 'base', cancelFn = null, playbackEvents = null, playbackPage = 0;
   var worldKey = 'pfs_world_baseline_v1', currentBaseline = { mode: 'fictional' }, lastBaseline = null, lastWorld = null;
   var $ = function (id) { return document.getElementById(id); };
@@ -5453,6 +5503,12 @@
       '직접 입력한 정량값: ' + (provided.length ? provided.join(', ') : '없음'),
       '입력하지 않은 정량값: ' + (missing.length ? missing.join(', ') : '없음') + '. 관계·건강·재산 등은 자기소개만으로 모두 알 수 없습니다.',
       '모델 초기 상태 (체크·키워드 또는 기본 가정): ' + flags.join(', ') + '. 미확인 항목의 아니오는 사실 확인이 아닙니다.',
+      '자기소개 기반 모델 지표 (0~1, 실제 성격·능력의 측정값 아님): 지속성 ' + profile.latent.inertia.toFixed(2) +
+        ', 변동성 ' + profile.latent.volatility.toFixed(2) + ', 추진성 ' + profile.latent.momentum.toFixed(2) +
+        ', 연결성 ' + profile.latent.coupling.toFixed(2) + ', 여유 ' + profile.latent.slack.toFixed(2) +
+        ', 민감성 ' + profile.latent.sensitivity.toFixed(2) + ', 불확실성 ' + profile.latent.entropyHint.toFixed(2),
+      '시뮬레이션 횟수: 세계선 ' + (baseRes ? baseRes.rank.totalRuns.toLocaleString('ko-KR') : '-') +
+        '회 · 별도 사건 확률 코호트 ' + (cohort ? cohort.cohortRuns.toLocaleString('ko-KR') : '-') + '회',
       '키워드의 맥락과 부정 표현은 잘못 해석될 수 있습니다.',
       '영역별 모델 전망 (실제 개인 확률 아님): ' + highlights.join(' / ')
     ];
@@ -5688,7 +5744,7 @@
     var resolved = PFS.storage.flattenResolvedPredictions();
     var m = PFS.validator.computeBrierScore(resolved, 5);
     if (m.count > 0) {
-      $('brierSummary').textContent = '판정 ' + m.count + '건 · Brier ' + m.brierScore.toFixed(4) + ' · LogLoss ' + m.logLoss.toFixed(4)
+      $('brierSummary').textContent = '기간 종료 후 판정 ' + m.count + '건 · Brier ' + m.brierScore.toFixed(4) + ' · LogLoss ' + m.logLoss.toFixed(4)
         + ' · BSS ' + (m.brierSkillScore !== null ? m.brierSkillScore.toFixed(3) : '-') + ' · ECE ' + m.ece.toFixed(4);
       $('reliabilityWrap').innerHTML = renderReliabilitySvg(m.buckets);
     } else {
@@ -5700,17 +5756,23 @@
       $('brierBox').innerHTML = '시뮬레이션 실행 후 "예측 검증 목록에 저장"을 눌러 실제 발생 여부를 기록하세요.';
       return;
     }
-    var latest = runs[0];
-    var html = '<div style="margin-bottom:6px;color:#cbd5e1;">최근 추적 세트: <strong>' + esc(latest.runId) + '</strong> (종료 예정: ' + esc(latest.endDateIso || '-') + ')</div>';
-    html += '<table class="tbl"><thead><tr><th>사건</th><th>예측 확률</th><th>실제 결과</th></tr></thead><tbody>';
-    latest.items.slice(0, 8).forEach(function (it) {
-      var st = it.occurred === true ? '발생함' : (it.occurred === false ? '미발생' : '미정');
-      html += '<tr><td>' + esc(it.label) + '</td><td>' + (it.predictedProb * 100).toFixed(1) + '%</td><td>'
-        + '<button class="sec mini' + (it.occurred === true ? ' on' : '') + '" data-brier-run="' + esc(latest.runId) + '" data-brier-ev="' + esc(it.eventId) + '" data-brier-val="true">발생</button> '
-        + '<button class="sec mini' + (it.occurred === false ? ' on' : '') + '" data-brier-run="' + esc(latest.runId) + '" data-brier-ev="' + esc(it.eventId) + '" data-brier-val="false">미발생</button> '
-        + '<span style="font-size:11px;color:#94a3b8;margin-left:4px;">' + st + '</span></td></tr>';
+    var html = '';
+    runs.forEach(function (run) {
+      var ended = PFS.storage.predictionHorizonComplete(run);
+      html += '<div style="margin:10px 0 6px;color:#cbd5e1;">추적 세트: <strong>' + esc(run.runId) + '</strong> (기간 종료: ' + esc(run.endDateIso || '알 수 없음') + (ended ? ' · 종료됨' : ' · 미종료 또는 알 수 없음') + ')</div>';
+      html += '<table class="tbl"><thead><tr><th>사건</th><th>예측 확률</th><th>실제 결과</th></tr></thead><tbody>';
+      (run.items || []).forEach(function (it) {
+        var oldNegative = it.occurred === false && (!it.resolvedAt || (ended && !PFS.storage.predictionOutcomeEligible(run, it)));
+        var st = oldNegative ? '기존 미발생 기록: 종료 후 다시 확인 필요' : (it.occurred === true ? '발생함' : (it.occurred === false ? '미발생' : '미정'));
+        html += '<tr><td>' + esc(it.label) + '</td><td>' + (Number(it.predictedProb) * 100).toFixed(1) + '%</td><td>'
+          + '<button class="sec mini' + (it.occurred === true ? ' on' : '') + '" data-brier-run="' + esc(run.runId) + '" data-brier-ev="' + esc(it.eventId) + '" data-brier-val="true">발생</button> '
+          + '<button class="sec mini' + (it.occurred === false && !oldNegative ? ' on' : '') + '" data-brier-run="' + esc(run.runId) + '" data-brier-ev="' + esc(it.eventId) + '" data-brier-val="false"' + (ended ? '' : ' disabled') + '>미발생</button> '
+          + '<button class="sec mini" data-brier-run="' + esc(run.runId) + '" data-brier-ev="' + esc(it.eventId) + '" data-brier-val="unknown">미정</button> '
+          + '<span style="font-size:11px;color:#94a3b8;margin-left:4px;">' + st + '</span></td></tr>';
+      });
+      html += '</tbody></table>';
     });
-    $('brierBox').innerHTML = html + '</tbody></table>';
+    $('brierBox').innerHTML = html;
   }
 
   function renderBookmarks() {
@@ -5889,6 +5951,7 @@
     if (cancelFn) { cancelFn(); cancelFn = null; }
     playbackEvents = null;
     lastEv = null;
+    lastPredictionRunId = null;
     $('resultPanel').style.display = 'none';
     ['abBtn', 'rerunBtn', 'bmBtn', 'copyBtn', 'csvBtn', 'txtBtn', 'jsonBtn', 'savePredBtn'].forEach(function (id) { $(id).disabled = true; });
     $('playbackStatus').textContent = '시간순 이벤트 재생 대기 중';
@@ -5940,6 +6003,7 @@
             quantiles: res.quantiles, riskMetrics: res.riskMetrics, rank: res.rank,
             summaryText: lastEv.events[0] ? lastEv.events[0].line : ''
           });
+          lastPredictionRunId = lastRunId || ('run_' + Date.now() + '_' + Math.floor(Math.random() * 10000));
           render();
           if (!lastRunId) $('status').textContent += ' · 실행 기록 저장 실패';
         });
@@ -6038,16 +6102,19 @@
     switchScenario(e.target.dataset.sc, Number(e.target.dataset.seed), Number(e.target.dataset.flip));
   });
   $('savePredBtn').addEventListener('click', function () {
-    if (!lastCohort || !lastSpec) return;
-    var ok = PFS.storage.savePredictionSet(lastRunId || ('run_' + Date.now()), lastSpec.endDate.toISOString().slice(0, 10), lastCohort.items);
-    $('status').textContent = ok ? '예측 검증 목록(pfs_predictions_v4)에 저장했습니다.' : '저장에 실패했습니다.';
+    if (!lastCohort || !lastSpec || !lastPredictionRunId) return;
+    var duplicate = PFS.storage.loadPredictions().some(function (run) { return run.runId === lastPredictionRunId; });
+    var ok = !duplicate && PFS.storage.savePredictionSet(lastPredictionRunId, lastSpec.endDate.toISOString(), lastCohort.items);
+    $('status').textContent = ok ? '예측 검증 목록(pfs_predictions_v4)에 저장했습니다.' : (duplicate ? '이 실행의 예측은 이미 저장되어 있습니다.' : '저장에 실패했습니다.');
     renderBrierPanel();
   });
   $('brierBox').addEventListener('click', function (e) {
     var t = e.target;
     if (!t || !t.dataset || !t.dataset.brierRun) return;
-    PFS.storage.resolvePrediction(t.dataset.brierRun, t.dataset.brierEv, t.dataset.brierVal === 'true');
+    var value = t.dataset.brierVal === 'unknown' ? null : t.dataset.brierVal === 'true';
+    var saved = PFS.storage.resolvePrediction(t.dataset.brierRun, t.dataset.brierEv, value);
     renderBrierPanel();
+    $('brierMessage').textContent = saved ? '실제 결과를 이 브라우저에 기록했습니다.' : '기록 실패: 미발생은 예측 기간이 끝난 뒤에만 기록할 수 있습니다. 저장 권한도 확인하세요.';
   });
   $('packFileInput').addEventListener('change', function (e) {
     var file = e.target.files && e.target.files[0];
