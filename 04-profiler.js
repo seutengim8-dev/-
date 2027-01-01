@@ -17,17 +17,15 @@
     return clamp(v, 0.05, 0.95);
   }
 
-  function hasNegationNear(lowerText, matchIndex, matchLen) {
-    var len = matchLen || 0;
-    var preStart = Math.max(0, matchIndex - 8);
-    var postEnd = Math.min(lowerText.length, matchIndex + Math.max(len, 6) + 10);
-    var pre = lowerText.slice(preStart, matchIndex);
-    var post = lowerText.slice(matchIndex, postEnd);
+  function hasCashShortage(text) {
+    return /(?:돈|현금|생활비|자금)(?:이|가|은|는|도)?\s*(?:(?:정말|거의|전혀|많이)\s*)?(?:없(?!지(?:는)?\s*않)|부족(?!하지\s*않)|모자라|모자란)/.test(text);
+  }
 
-    for (var i = 0; i < cfg.NEGATION_TOKENS.length; i++) {
-      if (pre.indexOf(cfg.NEGATION_TOKENS[i]) !== -1) return true;
-    }
-    return /(?:안\s*함|안\s*해|하지\s*않|않고|않음|없음|없다|없어|없는|없는데|못함|못해|그만둠|중단함|아님|아니|키우지\s*않|안\s*키)/.test(post);
+  function hasNegationNear(lowerText, matchIndex, matchLen) {
+    var before = lowerText.slice(Math.max(0, matchIndex - 12), matchIndex).split(/[.!?;,\n]/).pop();
+    var after = lowerText.slice(matchIndex + (matchLen || 0), matchIndex + (matchLen || 0) + 24).split(/[.!?;,\n]/)[0];
+    if (/(?:^|\s)(?:안|못)\s*$|(?:없는|아닌)\s*$/.test(before)) return true;
+    return /^\s*(?:(?:을|를|이|가|은|는|도)\s*)?(?:(?:전혀|거의|더\s*이상|아직|자주|꾸준히|모두|전부|다)\s*)*(?:없(?!지(?:는)?\s*않)|부족(?!하지\s*않)|하지\s*않|하지\s*못|안\s*(?:하|해|했|한|함|키)|못\s*(?:하|해|했|한|함|키)|않|못함|못해|그만두|그만뒀|중단(?:했|함)|아니|아님|우지\s*않|(?:남아\s*)?있지\s*않|갚(?:았|은)|상환(?:했|완료))/.test(after);
   }
 
   // Checks ALL occurrences of regex pattern instead of only the first match
@@ -232,7 +230,7 @@
   }
 
   // Derive modest initial SDE state offset from quantitative metrics & flags
-  function computeInitialState(metrics, flags) {
+  function computeInitialState(metrics, flags, cashShortage) {
     var st = [0, 0, 0, 0]; // [work, finance, relation, health]
     if (metrics) {
       if (metrics.prepIntensity !== null) {
@@ -258,23 +256,37 @@
       if (flags.isMarried) st[2] += 0.10;
       else if (flags.inRelationship) st[2] += 0.06;
     }
+    if (cashShortage && (!metrics || metrics.savingsMonths === null)) st[1] -= 0.10;
     for (var i = 0; i < 4; i++) st[i] = Number(clamp(st[i], -0.75, 0.75).toFixed(4));
     return st;
   }
 
   function scoreLatent(lowerText, metrics) {
+    function polarity(token) {
+      var index = 0, positive = false, negative = false;
+      while ((index = lowerText.indexOf(token, index)) !== -1) {
+        if (hasNegationNear(lowerText, index, token.length)) negative = true;
+        else positive = true;
+        index += token.length;
+      }
+      return { positive: positive, negative: negative };
+    }
+
     var latent = {};
     for (var i = 0; i < cfg.LATENT_RULES.length; i++) {
       var rule = cfg.LATENT_RULES[i];
       var value = 0.50;
       for (var p = 0; p < rule.pos.length; p++) {
-        var pidx = lowerText.indexOf(rule.pos[p]);
-        if (pidx !== -1) value += hasNegationNear(lowerText, pidx, rule.pos[p].length) ? -0.07 : 0.085;
+        var pos = polarity(rule.pos[p]);
+        if (pos.positive) value += 0.085;
+        if (pos.negative) value -= 0.07;
       }
       for (var n = 0; n < rule.neg.length; n++) {
-        var nidx = lowerText.indexOf(rule.neg[n]);
-        if (nidx !== -1) value += hasNegationNear(lowerText, nidx, rule.neg[n].length) ? 0.05 : -0.085;
+        var neg = polarity(rule.neg[n]);
+        if (neg.positive) value -= 0.085;
+        if (neg.negative) value += 0.05;
       }
+      if (rule.axis === 'slack' && hasCashShortage(lowerText)) value -= 0.085;
       latent[rule.axis] = value;
     }
 
@@ -361,7 +373,7 @@
 
     var initialState = Array.isArray(opts.initialState) && opts.initialState.length === 4
       ? opts.initialState.map(function (x) { return Number(clamp(Number(x) || 0, -1.5, 1.5).toFixed(4)); })
-      : computeInitialState(metrics, initialFlags);
+      : computeInitialState(metrics, initialFlags, hasCashShortage(lower));
 
     var manualAge = opts.age !== undefined && opts.age !== null && String(opts.age).trim() !== '' &&
       Number.isFinite(parseInt(opts.age, 10)) && parseInt(opts.age, 10) >= 13 && parseInt(opts.age, 10) <= 85;

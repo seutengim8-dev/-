@@ -118,17 +118,34 @@ test('streamed state transitions and major events are deterministic', async func
 test('major event selection uses the state at execution time', function () {
   const profile = PFS.profiler.analyze('29세 직장인');
   const spec = PFS.engine.computeHorizonSpec(new Date(2027, 0, 1), 365);
-  let affected = false;
-  for (let seed = 1; seed <= 40 && !affected; seed++) {
-    const worldline = PFS.engine.reintegrateWorldline(profile.latent, spec, seed, undefined, { initialState: profile.initialState });
-    const positive = PFS.events.createEventStream(profile, worldline).iterator;
-    const negative = PFS.events.createEventStream(profile, worldline).iterator;
-    assert.equal(positive.next().value.timestamp, negative.next().value.timestamp);
-    const a = positive.next([6, 6, 6, 6]).value;
-    const b = negative.next([-6, -6, -6, -6]).value;
-    if (a && b && a.id !== b.id) affected = true;
+  const worldline = PFS.engine.reintegrateWorldline(profile.latent, spec, 10, undefined, { initialState: profile.initialState });
+  function collect(values) {
+    const iterator = PFS.events.createEventStream(profile, worldline).iterator;
+    const result = [];
+    for (let next = iterator.next(); !next.done; next = iterator.next()) {
+      const event = iterator.next(values).value;
+      if (event) result.push(event.id);
+    }
+    return result;
   }
-  assert.ok(affected, 'event selection did not respond to the current simulated state');
+  assert.notDeepEqual(collect([6, 6, 6, 6]), collect([-6, -6, -6, -6]));
+});
+
+test('negation stays within the relevant phrase and cash shortage lowers financial state', function () {
+  const plain = PFS.profiler.analyze('');
+  for (const text of ['빚이 많다. 돈이 없다', '빚이 많고 돈이 없다']) {
+    const profile = PFS.profiler.analyze(text);
+    assert.equal(profile.initialFlags.hasDebt, true);
+    assert.ok(profile.latent.slack < plain.latent.slack);
+    assert.ok(profile.initialState[1] < plain.initialState[1]);
+  }
+  const noDebt = PFS.profiler.analyze('빚이 없다. 돈이 많다');
+  assert.equal(noDebt.initialFlags.hasDebt, false);
+  assert.ok(noDebt.latent.slack > plain.latent.slack);
+  assert.ok(PFS.profiler.analyze('돈이 없다').initialState[1] < 0);
+  assert.equal(PFS.profiler.analyze('돈이 부족하지 않다').initialState[1], 0);
+  assert.ok(PFS.profiler.analyze('운동하지 않는다').latent.momentum < plain.latent.momentum);
+  assert.ok(PFS.profiler.analyze('운동하지 않는다. 운동한다').latent.momentum > PFS.profiler.analyze('운동하지 않는다').latent.momentum);
 });
 
 test('profile evidence distinguishes input from fallback assumptions', function () {
@@ -144,6 +161,99 @@ test('profile evidence distinguishes input from fallback assumptions', function 
   assert.equal(override.inputEvidence.stageSource, '직접 선택');
   const underage = PFS.profiler.analyze('16세 개발자');
   assert.equal(underage.inputEvidence.stageSource, '나이 기반 가정');
+});
+
+test('core event settings retain configured probabilities and allowed months', function () {
+  const catalog = PFS.events.getCatalogSnapshot();
+  for (const [id, probability, months] of [
+    ['wk_salary_jump', 0.38, [1, 2, 3, 4]],
+    ['wk_promo_lead', 0.07, [1, 2, 3, 7]],
+    ['st_scholar', 0.24, [3, 9]],
+    ['fn_house_lottery', 0.008, null]
+  ]) {
+    const event = catalog.find(function (item) { return item.id === id; });
+    assert.equal(event.annualProb, probability);
+    assert.deepEqual(event.allowedMonths, months);
+  }
+  const profile = PFS.profiler.analyze('29세 직장인');
+  const spec = PFS.engine.computeHorizonSpec(new Date(2027, 0, 1), 3650);
+  let salaryCount = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    const worldline = PFS.engine.reintegrateWorldline(profile.latent, spec, seed, undefined, { initialState: profile.initialState });
+    for (const event of PFS.events.buildEventsForWorldline(profile, worldline).events) {
+      const setting = catalog.find(function (item) { return item.id === event.id; });
+      assert.equal(event.annualProb, setting.annualProb);
+      if (setting.allowedMonths) assert.ok(setting.allowedMonths.includes(new Date(event.timestamp).getMonth() + 1), event.id);
+      if (event.id === 'wk_salary_jump') salaryCount++;
+    }
+  }
+  assert.ok(salaryCount > 0);
+});
+
+test('annual event probability applies across eligible months in playback and cohort', function () {
+  const start = new Date(2027, 0, 1), end = new Date(2027, 11, 31);
+  assert.ok(Math.abs(PFS.events.annualExposure(start, end, [1, 2, 3, 4]) - 1) < 1e-12);
+  assert.equal(PFS.events.annualExposure(new Date(2027, 6, 1), end, [1, 2, 3, 4]), 0);
+  assert.ok(Math.abs(PFS.events.annualExposure(new Date(2028, 0, 1), new Date(2028, 11, 31), [2]) - 1) < 1e-12);
+  PFS.events.registerPool('probability_test', [{
+    id: 'probability_test_event', axis: 'relation', tone: 'neu', text: '확률 테스트 사건',
+    annualProb: 0.38, allowedMonths: [1, 2, 3, 4], once: true
+  }]);
+  try {
+    const profile = PFS.profiler.analyze('29세 직장인');
+    let hits = 0;
+    for (let seed = 1; seed <= 2000; seed++) {
+      const worldline = { worldlineSeed: seed, timeline: [{
+        index: 0, resolution: 'year', startDate: start, endDate: end, values: [0, 0, 0, 0],
+        dominantAxisIndex: 0, tone: 'neu', macroId: 'normal', macroLabel: '보합'
+      }] };
+      const event = PFS.events.buildEventsForWorldline(profile, worldline).events.find(function (item) { return item.id === 'probability_test_event'; });
+      if (event) {
+        hits++;
+        assert.ok([1, 2, 3, 4].includes(new Date(event.timestamp).getMonth() + 1));
+      }
+    }
+    assert.ok(hits >= 690 && hits <= 830, 'playback hits=' + hits);
+    const spec = PFS.engine.computeHorizonSpec(start, 365);
+    let monthlyHits = 0;
+    for (let seed = 1; seed <= 500; seed++) {
+      const worldline = { worldlineSeed: seed, timeline: spec.periods.map(function (period) {
+        return Object.assign({}, period, { values: [0, 0, 0, 0], dominantAxisIndex: 0, tone: 'neu', macroId: 'normal', macroLabel: '보합' });
+      }) };
+      if (PFS.events.buildEventsForWorldline(profile, worldline).events.some(function (event) { return event.id === 'probability_test_event'; })) monthlyHits++;
+    }
+    assert.ok(monthlyHits >= 150 && monthlyHits <= 230, 'monthly playback hits=' + monthlyHits);
+    const cohort = PFS.events.estimateEventProbabilities(profile, spec, 22, { cohortRuns: 5000, topN: 30 });
+    const row = cohort.items.find(function (item) { return item.id === 'probability_test_event'; });
+    assert.equal(row.annualProbPct, 38);
+    assert.ok(row.probabilityPct >= 35 && row.probabilityPct <= 41, 'cohort=' + row.probabilityPct);
+    const outside = PFS.engine.computeHorizonSpec(new Date(2027, 6, 1), 90);
+    const noHits = PFS.events.estimateEventProbabilities(profile, outside, 22, { cohortRuns: 500, topN: 30 });
+    assert.ok(!noHits.items.some(function (item) { return item.id === 'probability_test_event'; }));
+  } finally {
+    PFS.events.unregisterPool('probability_test');
+  }
+});
+
+test('distinct guaranteed events with identical text are not discarded', function () {
+  const entries = [1, 2].map(function (n) {
+    return { id: 'same_text_' + n, axis: 'relation', tone: 'neu', text: '같은 사건 설명',
+      annualProb: 1, allowedMonths: [3], once: true };
+  });
+  PFS.events.registerPool('same_text_test', entries);
+  try {
+    const profile = PFS.profiler.analyze('29세 직장인');
+    const spec = PFS.engine.computeHorizonSpec(new Date(2027, 0, 1), 365);
+    const worldline = PFS.engine.reintegrateWorldline(profile.latent, spec, 23, undefined, { initialState: profile.initialState });
+    const result = PFS.events.buildEventsForWorldline(profile, worldline);
+    const events = result.events.filter(function (e) { return e.id.startsWith('same_text_'); });
+    assert.equal(events.length, 2);
+    assert.ok(events.every(function (e) { return new Date(e.timestamp).getMonth() === 2; }));
+    assert.notEqual(events[0].text, events[1].text);
+    assert.ok(PFS.validator.validateEvents(result).ok);
+  } finally {
+    PFS.events.unregisterPool('same_text_test');
+  }
 });
 
 test('cohort explains simulation counts and sample uncertainty without changing model results', function () {
@@ -188,7 +298,12 @@ test('relationship characters have stable fictional profiles and reproducible id
     const worldline = PFS.engine.reintegrateWorldline(profile.latent, spec, seed, undefined, { initialState: profile.initialState });
     return PFS.events.buildEventsForWorldline(profile, worldline).events;
   }
-  const events = generate(2);
+  let seed = 1, events;
+  for (; seed <= 300; seed++) {
+    events = generate(seed);
+    if (events.some(function (e) { return e.id === 'rl_dating_start'; }) &&
+        events.some(function (e) { return e.id === 'rl_marriage'; })) break;
+  }
   const dating = events.find(function (e) { return e.id === 'rl_dating_start'; });
   const marriage = events.find(function (e) { return e.id === 'rl_marriage'; });
   assert.ok(dating && marriage);
@@ -199,12 +314,18 @@ test('relationship characters have stable fictional profiles and reproducible id
     assert.equal(dating.people[0][key], marriage.people[0][key]);
   }
   assert.ok(dating.line.includes(dating.people[0].name));
-  assert.deepEqual(events, generate(2));
-  const friend = generate(1).find(function (e) { return e.id === 'rl_money_conflict'; });
+  assert.deepEqual(events, generate(seed));
+  let friend, breakupEvents;
+  for (let i = 1; i <= 300 && (!friend || !breakupEvents); i++) {
+    const candidate = generate(i);
+    if (!friend) friend = candidate.find(function (e) { return e.id === 'rl_money_conflict'; });
+    if (!breakupEvents && candidate.some(function (e) { return e.id === 'rl_dating_start'; }) &&
+        candidate.some(function (e) { return e.id === 'rl_breakup'; })) breakupEvents = candidate;
+  }
+  assert.ok(friend && breakupEvents);
   assert.equal(friend.people[0].role, '친구');
   assert.ok(friend.people[0].name && friend.people[0].traits && friend.people[0].interest);
   assert.ok(events.some(function (e) { return e.people.length === 0; }));
-  const breakupEvents = generate(6);
   const beginning = breakupEvents.find(function (e) { return e.id === 'rl_dating_start'; });
   const breakup = breakupEvents.find(function (e) { return e.id === 'rl_breakup'; });
   assert.ok(beginning && breakup);
@@ -276,20 +397,21 @@ test('world interactions and character memories influence later events reproduci
 test('major event selection incorporates the current world weights', function () {
   const profile = PFS.profiler.analyze('29세 직장인');
   const spec = PFS.engine.computeHorizonSpec(new Date(2027, 0, 1), 365);
-  let changed = false;
-  for (let seed = 1; seed <= 40 && !changed; seed++) {
-    const worldline = PFS.engine.reintegrateWorldline(profile.latent, spec, seed, undefined, { initialState: profile.initialState });
-    const positive = PFS.events.createEventStream(profile, worldline).iterator;
-    const negative = PFS.events.createEventStream(profile, worldline).iterator;
-    positive.next();
-    negative.next();
-    const a = [0, 0, 0, 0], b = [0, 0, 0, 0];
-    a.world = { weightForEvent: function (event) { return event.tone === 'pos' ? 1000 : 0.001; } };
-    b.world = { weightForEvent: function (event) { return event.tone === 'neg' ? 1000 : 0.001; } };
-    const first = positive.next(a).value, second = negative.next(b).value;
-    if (first && second && first.tone === 'pos' && second.tone === 'neg') changed = true;
+  const worldline = PFS.engine.reintegrateWorldline(profile.latent, spec, 1, undefined, { initialState: profile.initialState });
+  function collect(tone) {
+    const iterator = PFS.events.createEventStream(profile, worldline).iterator;
+    const values = [0, 0, 0, 0], events = [];
+    values.world = { weightForEvent: function (event) { return event.tone === tone ? 1000 : 0.001; } };
+    for (let next = iterator.next(); !next.done; next = iterator.next()) {
+      const event = iterator.next(values).value;
+      if (event) events.push(event);
+    }
+    return events;
   }
-  assert.ok(changed, 'world weights did not affect event selection');
+  const positive = collect('pos'), negative = collect('neg');
+  assert.ok(positive.some(function (event) { return event.tone === 'pos'; }));
+  assert.ok(negative.some(function (event) { return event.tone === 'neg'; }));
+  assert.notDeepEqual(positive.map(function (event) { return event.id; }), negative.map(function (event) { return event.id; }));
 });
 
 test('world changes execute chronologically inside the 80,000-event playback', async function () {

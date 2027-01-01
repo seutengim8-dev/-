@@ -323,8 +323,8 @@
     var metaItem = EVENT_META[CATALOG[mi].id];
     if (metaItem) {
       CATALOG[mi].label = metaItem.label;
-      CATALOG[mi].annualProb = metaItem.p;
-      CATALOG[mi].allowedMonths = metaItem.m || null;
+      CATALOG[mi].annualProb = metaItem.annualProb;
+      CATALOG[mi].allowedMonths = metaItem.allowedMonths ? metaItem.allowedMonths.slice() : null;
       if (metaItem.domains && !CATALOG[mi].domains) CATALOG[mi].domains = metaItem.domains.slice();
     } else {
       CATALOG[mi].label = CATALOG[mi].label || CATALOG[mi].id;
@@ -608,26 +608,37 @@
     return total > 0 ? (matched / total) : 0;
   }
 
-  function pickUniqueDateInMonths(rng, startDate, endDate, usedMonthDays, allowedMonths) {
-    var pool = collectAllowedDates(startDate, endDate, allowedMonths);
-    if (!pool.length) pool = collectAllowedDates(startDate, endDate, null);
-    for (var t = 0; t < 40; t++) {
-      var cand = pool[Math.floor(rng() * pool.length)];
-      var key = josa.formatMonthDayKey(cand);
-      if (!usedMonthDays[key]) {
-        usedMonthDays[key] = true;
-        return cand;
+  function annualExposure(startDate, endDate, allowedMonths) {
+    var allowed = allowedMonths && allowedMonths.length ? allowedMonths : null;
+    var startYear = startDate.getFullYear(), startMonth = startDate.getMonth();
+    var endYear = endDate.getFullYear(), endMonth = endDate.getMonth();
+    var cursor = new Date(startYear, startMonth, 1);
+    var exposure = 0, cachedYear = null, daysPerYear = 0;
+    while (cursor.getFullYear() < endYear || (cursor.getFullYear() === endYear && cursor.getMonth() <= endMonth)) {
+      var year = cursor.getFullYear(), month = cursor.getMonth();
+      if (cachedYear !== year) {
+        cachedYear = year;
+        daysPerYear = 0;
+        for (var m = 0; m < 12; m++) {
+          if (!allowed || allowed.indexOf(m + 1) !== -1) daysPerYear += new Date(year, m + 1, 0).getDate();
+        }
       }
-    }
-    var fallbackPool = collectAllowedDates(startDate, endDate, null);
-    for (var f = 0; f < fallbackPool.length; f++) {
-      var fk = josa.formatMonthDayKey(fallbackPool[f]);
-      if (!usedMonthDays[fk]) {
-        usedMonthDays[fk] = true;
-        return fallbackPool[f];
+      if (!allowed || allowed.indexOf(month + 1) !== -1) {
+        var first = year === startYear && month === startMonth ? startDate.getDate() : 1;
+        var last = year === endYear && month === endMonth ? endDate.getDate() : new Date(year, month + 1, 0).getDate();
+        if (daysPerYear > 0) exposure += (last - first + 1) / daysPerYear;
       }
+      cursor.setMonth(month + 1);
     }
-    return pool[0] || new Date(startDate.getTime());
+    return exposure;
+  }
+
+  function periodProbability(baseAnnual, multiplier, exposure) {
+    if (!Number.isFinite(baseAnnual) || baseAnnual <= 0 || baseAnnual > 1) {
+      throw new Error('사건의 연간 확률은 0보다 크고 1 이하여야 합니다.');
+    }
+    if (multiplier <= 0 || exposure <= 0) return 0;
+    return baseAnnual >= 1 ? 1 : -Math.expm1(Math.log1p(-baseAnnual) * multiplier * exposure);
   }
 
   function macroHazardMultiplier(ev, macroId) {
@@ -692,10 +703,30 @@
     return '[' + macroLabel + '] ' + axisLabel + ' 중심의 ' + toneWord + ' (' + items.length + '건)';
   }
 
-  function targetCountForPeriod(snap) {
-    return snap.resolution === 'year'
-      ? (snap.severity >= 3 ? 4 : 3)
-      : (snap.resolution === 'month' ? (snap.severity >= 2 ? 2 : 1) : 1);
+  function buildCandidateSchedule(worldline, catalog) {
+    var rng = rngApi.mulberry32(rngApi.mixSeed(worldline.worldlineSeed, 0x53adbeef));
+    var count = 0;
+    var periods = worldline.timeline.map(function (snap) {
+      var cache = {};
+      var entries = [];
+      catalog.forEach(function (event) {
+        var key = event.allowedMonths && event.allowedMonths.length ? event.allowedMonths.join(',') : '*';
+        if (!cache[key]) cache[key] = collectAllowedDates(snap.startDate, snap.endDate, event.allowedMonths);
+        var dates = cache[key];
+        if (!dates.length) return;
+        entries.push({
+          event: event,
+          date: dates[Math.floor(rng() * dates.length)],
+          exposure: annualExposure(snap.startDate, snap.endDate, event.allowedMonths),
+          tie: rng()
+        });
+      });
+      entries.sort(function (a, b) { return a.date - b.date || a.tie - b.tie; });
+      count += entries.length;
+      return entries;
+    });
+    if (count > cfg.DEFAULT_SIM.eventCount) throw new Error('주요 사건 후보 수가 전체 이벤트 수를 초과했습니다.');
+    return { periods: periods, count: count };
   }
 
   function createPersonTracker(seed) {
@@ -746,9 +777,8 @@
     }).join(' / ');
   }
 
-  function* generateEventsForWorldline(profile, worldline, opts) {
+  function* generateEventsForWorldline(profile, worldline, opts, schedule) {
     var o = opts || {};
-    var catalog = getActiveCatalog(o.enabledPacks);
     var links = listCausalLinks();
     var intervention = o.intervention || null;
     var rng = rngApi.mulberry32(rngApi.mixSeed(worldline.worldlineSeed, 0x9e3779b9));
@@ -779,7 +809,6 @@
     var idOccCount = {};
     var usedTexts = {};
     var tagLastPeriod = {};
-    var usedMonthDays = {};
     var periodsOut = [];
     var flatEvents = [];
 
@@ -792,22 +821,17 @@
         state.isStudent = true;
       }
 
-      var targetCount = targetCountForPeriod(snap);
-
       var axisIdx = snap.dominantAxisIndex;
       var targetAxis = (cfg.AXES[axisIdx] || cfg.AXES[0]).id;
       var targetTone = snap.tone;
       var macroId = snap.macroId || 'normal';
       var macroLabel = snap.macroLabel || '평년 보합';
       var items = [];
-      var eventDates = [];
-      for (var dateIdx = 0; dateIdx < targetCount; dateIdx++) {
-        eventDates.push(pickUniqueDateInMonths(rng, snap.startDate, snap.endDate, usedMonthDays, null));
-      }
-      eventDates.sort(function (a, b) { return a.getTime() - b.getTime(); });
-
-      for (var k = 0; k < targetCount; k++) {
-        var eventDate = eventDates[k];
+      var candidates = schedule.periods[i];
+      for (var k = 0; k < candidates.length; k++) {
+        var candidate = candidates[k];
+        var chosen = candidate.event;
+        var eventDate = candidate.date;
         var currentValues = yield { timestamp: eventDate.getTime() };
         curAge = age + Math.max(0, eventDate.getFullYear() - startYear);
         if (stage === 'teen' && curAge >= 20) {
@@ -815,70 +839,35 @@
           state.isTeen = false;
           state.isStudent = true;
         }
-        var candidates = [];
-        for (var c = 0; c < catalog.length; c++) {
-          var ev = catalog[c];
-          if (!matchesConditions(ev, state, stage, curAge, domainKeys, i, permanentlyUsedIds, tagLastPeriod, idLastPeriod)) continue;
-          if (ev.allowedMonths && ev.allowedMonths.length) {
-            if (ev.allowedMonths.indexOf(eventDate.getMonth() + 1) === -1) continue;
-          }
-          candidates.push(ev);
+        if (!matchesConditions(chosen, state, stage, curAge, domainKeys, i, permanentlyUsedIds, tagLastPeriod, idLastPeriod)) {
+          yield null;
+          continue;
         }
-        if (!candidates.length) { yield null; continue; }
-
-        var weights = [];
-        var totalW = 0;
-        for (var j = 0; j < candidates.length; j++) {
-          var ce = candidates[j];
-          var w = Number(ce.annualProb || 0.10) * 10;
-          if (ce.allowedMonths && ce.allowedMonths.length) {
-            w *= Math.max(0.2, seasonalDayFraction(snap.startDate, snap.endDate, ce.allowedMonths));
-          }
-          if (ce.axis === targetAxis) w *= (k === 0 ? 3.2 : 1.7);
-          if (ce.tone === targetTone) w *= 1.8;
-          if (Math.abs((ce.severity || 2) - snap.severity) === 0) w *= 1.4;
-          if (ce.domains && ce.domains.length) {
-            var domHit = false;
-            for (var d = 0; d < domainKeys.length; d++) {
-              if (ce.domains.indexOf(domainKeys[d]) !== -1) { domHit = true; break; }
-            }
-            if (domHit) w *= 2.8;
-          }
-          w *= macroHazardMultiplier(ce, macroId);
-          w *= sdeStateHazardMultiplier(ce, currentValues || snap.values);
-          if (currentValues && currentValues.world) w *= currentValues.world.weightForEvent(ce);
-          var cInfo = causalMultiplierFor(ce.id, i, idLastPeriod, links);
-          w *= cInfo.mult;
-          if (intervention && intervention.eventProbMulByAxis && Number.isFinite(intervention.eventProbMulByAxis[ce.axis])) {
-            w *= intervention.eventProbMulByAxis[ce.axis];
-          }
-          weights.push({ w: w, causalFrom: cInfo.fromId });
-          totalW += w;
-        }
-
-        // Try up to 4 draws to avoid repeating exact static sentence text
-        var chosen = null;
-        var chosenCausal = null;
-        var evText = '';
-        for (var attempt = 0; attempt < 5; attempt++) {
-          var roll = rng() * totalW;
-          var pickIdx = candidates.length - 1;
-          for (var wi = 0; wi < candidates.length; wi++) {
-            roll -= weights[wi].w;
-            if (roll <= 0) { pickIdx = wi; break; }
-          }
-          var cand = candidates[pickIdx];
-          var txt = typeof cand.text === 'function'
-            ? cand.text({ rng: rng, age: curAge, stage: stage, state: state })
-            : String(cand.text);
-          if (!usedTexts[txt]) {
-            chosen = cand;
-            chosenCausal = weights[pickIdx].causalFrom;
-            evText = txt;
-            break;
+        var mult = macroHazardMultiplier(chosen, macroId) * sdeStateHazardMultiplier(chosen, currentValues || snap.values);
+        if (chosen.domains && chosen.domains.length) {
+          for (var d = 0; d < domainKeys.length; d++) {
+            if (chosen.domains.indexOf(domainKeys[d]) !== -1) { mult *= 1.55; break; }
           }
         }
-        if (!chosen) { yield null; continue; }
+        if (chosen.axis === 'finance' && chosen.tone === 'neg' && profile.latent.slack < 0.4) mult *= 1.35;
+        if (chosen.axis === 'work' && chosen.tone === 'pos' && profile.latent.momentum > 0.6) mult *= 1.25;
+        if (chosen.axis === 'health' && chosen.tone === 'neg' && profile.latent.sensitivity > 0.65) mult *= 1.25;
+        if (currentValues && currentValues.world) mult *= currentValues.world.weightForEvent(chosen);
+        var cInfo = causalMultiplierFor(chosen.id, i, idLastPeriod, links);
+        mult *= cInfo.mult;
+        if (intervention && intervention.eventProbMulByAxis && Number.isFinite(intervention.eventProbMulByAxis[chosen.axis])) {
+          mult *= intervention.eventProbMulByAxis[chosen.axis];
+        }
+        if (rng() >= periodProbability(Number(chosen.annualProb), mult, candidate.exposure)) {
+          yield null;
+          continue;
+        }
+        var chosenCausal = cInfo.fromId;
+        var evText = typeof chosen.text === 'function'
+          ? chosen.text({ rng: rng, age: curAge, stage: stage, state: state })
+          : String(chosen.text);
+        var baseText = evText, textOccurrence = 2;
+        while (usedTexts[evText]) evText = baseText + ' (' + (textOccurrence++) + '번째)';
 
         if (chosen.once === true) {
           permanentlyUsedIds[chosen.id] = true;
@@ -972,11 +961,10 @@
   }
 
   function createEventStream(profile, worldline, opts) {
+    var schedule = buildCandidateSchedule(worldline, getActiveCatalog(opts && opts.enabledPacks));
     return {
-      iterator: generateEventsForWorldline(profile, worldline, opts),
-      totalCandidates: worldline.timeline.reduce(function (sum, snap) {
-        return sum + targetCountForPeriod(snap);
-      }, 0)
+      iterator: generateEventsForWorldline(profile, worldline, opts, schedule),
+      totalCandidates: schedule.count
     };
   }
 
@@ -1000,7 +988,7 @@
     var domainKeys = profile.domainKeys || [];
     var initSt = Array.isArray(profile.initialState) ? profile.initialState : [0, 0, 0, 0];
 
-    // Precompute exact CTMC transition & seasonal exposure matrix per period
+    // Distribute each annual baseline probability over its eligible calendar days.
     var periodTrans = [];
     var seasonMat = [];
     var macroLabels = cfg.MACRO_REGIMES.map(function (m) { return m.id; });
@@ -1010,7 +998,7 @@
       periodTrans.push(engine && engine.computeTransitionMatrix ? engine.computeTransitionMatrix(dtY) : cfg.MACRO_TRANSITION);
       var sRow = new Float32Array(catalog.length);
       for (var ci = 0; ci < catalog.length; ci++) {
-        sRow[ci] = seasonalDayFraction(per.startDate, per.endDate, catalog[ci].allowedMonths);
+        sRow[ci] = annualExposure(per.startDate, per.endDate, catalog[ci].allowedMonths);
       }
       seasonMat.push(sRow);
     }
@@ -1069,8 +1057,8 @@
         var sRowP = seasonMat[p];
         for (var e = 0; e < catalog.length; e++) {
           var ev = catalog[e];
-          var seasonFrac = sRowP[e];
-          if (seasonFrac <= 0) continue;
+          var exposure = sRowP[e];
+          if (exposure <= 0) continue;
           if (!matchesConditions(ev, state, stage, curAge, domainKeys, p, permUsed, tagLast, idLast)) continue;
 
           var baseAnnual = Number(ev.annualProb || 0.08);
@@ -1088,9 +1076,7 @@
             mult *= intervention.eventProbMulByAxis[ev.axis];
           }
 
-          var effYears = dtYears * seasonFrac;
-          var lambda = Math.min(2.5, Math.max(0.002, baseAnnual * mult));
-          var pPeriod = 1 - Math.exp(-lambda * effYears);
+          var pPeriod = periodProbability(baseAnnual, mult, exposure);
 
           if (rng() < pPeriod) {
             occurred[e] = 1;
@@ -1166,6 +1152,7 @@
     createEventStream: createEventStream,
     describePeople: describePeople,
     estimateEventProbabilities: estimateEventProbabilities,
-    seasonalDayFraction: seasonalDayFraction
+    seasonalDayFraction: seasonalDayFraction,
+    annualExposure: annualExposure
   });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -31,10 +31,13 @@
       if (win.PFS.storage.loadSavedBio() !== doc.getElementById('bio').value) throw new Error('자기소개 저장 실패');
       doc.getElementById('clearBioBtn').click();
       if (win.PFS.storage.loadSavedBio() !== null) throw new Error('자기소개 재삭제 실패');
+      doc.getElementById('bio').value = '빚이 많다. 돈이 없다';
+      var salarySetting = win.PFS.events.getCatalogSnapshot().find(function (event) { return event.id === 'wk_salary_jump'; });
+      if (salarySetting.annualProb !== 0.38 || salarySetting.allowedMonths.join(',') !== '1,2,3,4') throw new Error('기본 사건 설정 누락');
       var testEvents = [];
       for (var i = 0; i < 200; i++) testEvents.push({
         id: 'ui_friend_' + i, label: '친구와 만남', axis: 'relation', tone: 'pos',
-        annualProb: 1, text: '오랜 친구와 함께 산책하며 근황을 나눴다.'
+        annualProb: 1, once: true, text: '오랜 친구와 함께 산책하며 근황을 나눴다.'
       });
       win.PFS.events.registerPool('ui_friend_pack', testEvents);
       var pack = doc.createElement('input');
@@ -93,6 +96,15 @@
           captured.text().then(function (text) {
             var data = JSON.parse(text);
             if (data.playbackEvents.length !== 80000) throw new Error('JSON 이벤트 개수 불일치');
+            if (!data.profile.initialFlags.hasDebt || data.profile.latent.slack >= 0.5 || data.profile.initialState[1] >= 0) throw new Error('빚과 자금 부족 분석 실패');
+            var settings = win.PFS.events.getCatalogSnapshot();
+            data.events.events.forEach(function (event) {
+              var setting = settings.find(function (item) { return item.id === event.id; });
+              if (!setting || setting.annualProb !== event.annualProb ||
+                  (setting.allowedMonths && setting.allowedMonths.length && setting.allowedMonths.indexOf(new Date(event.timestamp).getMonth() + 1) === -1)) {
+                throw new Error('사건 확률 또는 허용 월 불일치: ' + event.id);
+              }
+            });
             if (!data.world || data.world.baseline.city !== '테스트 지역' ||
                 !data.playbackEvents.some(function (e) { return e.worldUpdates && e.worldUpdates.length; }) ||
                 doc.getElementById('worldSummary').textContent.indexOf('기억') === -1) throw new Error('사회 상태 또는 기억 누락');

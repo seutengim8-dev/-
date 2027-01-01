@@ -290,7 +290,7 @@
 
     <div class="sec-title"><span>가상 도시와 인물의 최종 상태</span></div>
     <div id="worldSummary" class="meta-item"></div>
-    <p class="status">도시 지표와 인물 상태는 0~100의 가상 지수입니다. 30일마다 주민이 상호작용하고 기억을 남기며, 가끔 예상 밖의 일이 발생합니다. 도시와 관계 기억은 이후 주요 사건의 선택 가중치에 영향을 줍니다. 별도 코호트 확률과 사전 계산된 4축 세계선은 이 사회 모델을 반영하지 않습니다.</p>
+    <p class="status">도시 지표와 인물 상태는 0~100의 가상 지수입니다. 30일마다 주민이 상호작용하고 기억을 남기며, 가끔 예상 밖의 일이 발생합니다. 도시와 관계 기억은 이후 주요 사건의 발생 확률 조정계수에 영향을 줍니다. 별도 코호트 확률과 사전 계산된 4축 세계선은 이 사회 모델을 반영하지 않습니다.</p>
 
     <div class="sec-title"><span>입력 해석과 영역별 모델 전망</span></div>
     <div id="predictionSummary" class="meta-item"></div>
@@ -1097,17 +1097,15 @@
     return clamp(v, 0.05, 0.95);
   }
 
-  function hasNegationNear(lowerText, matchIndex, matchLen) {
-    var len = matchLen || 0;
-    var preStart = Math.max(0, matchIndex - 8);
-    var postEnd = Math.min(lowerText.length, matchIndex + Math.max(len, 6) + 10);
-    var pre = lowerText.slice(preStart, matchIndex);
-    var post = lowerText.slice(matchIndex, postEnd);
+  function hasCashShortage(text) {
+    return /(?:돈|현금|생활비|자금)(?:이|가|은|는|도)?\s*(?:(?:정말|거의|전혀|많이)\s*)?(?:없(?!지(?:는)?\s*않)|부족(?!하지\s*않)|모자라|모자란)/.test(text);
+  }
 
-    for (var i = 0; i < cfg.NEGATION_TOKENS.length; i++) {
-      if (pre.indexOf(cfg.NEGATION_TOKENS[i]) !== -1) return true;
-    }
-    return /(?:안\s*함|안\s*해|하지\s*않|않고|않음|없음|없다|없어|없는|없는데|못함|못해|그만둠|중단함|아님|아니|키우지\s*않|안\s*키)/.test(post);
+  function hasNegationNear(lowerText, matchIndex, matchLen) {
+    var before = lowerText.slice(Math.max(0, matchIndex - 12), matchIndex).split(/[.!?;,\n]/).pop();
+    var after = lowerText.slice(matchIndex + (matchLen || 0), matchIndex + (matchLen || 0) + 24).split(/[.!?;,\n]/)[0];
+    if (/(?:^|\s)(?:안|못)\s*$|(?:없는|아닌)\s*$/.test(before)) return true;
+    return /^\s*(?:(?:을|를|이|가|은|는|도)\s*)?(?:(?:전혀|거의|더\s*이상|아직|자주|꾸준히|모두|전부|다)\s*)*(?:없(?!지(?:는)?\s*않)|부족(?!하지\s*않)|하지\s*않|하지\s*못|안\s*(?:하|해|했|한|함|키)|못\s*(?:하|해|했|한|함|키)|않|못함|못해|그만두|그만뒀|중단(?:했|함)|아니|아님|우지\s*않|(?:남아\s*)?있지\s*않|갚(?:았|은)|상환(?:했|완료))/.test(after);
   }
 
   // Checks ALL occurrences of regex pattern instead of only the first match
@@ -1312,7 +1310,7 @@
   }
 
   // Derive modest initial SDE state offset from quantitative metrics & flags
-  function computeInitialState(metrics, flags) {
+  function computeInitialState(metrics, flags, cashShortage) {
     var st = [0, 0, 0, 0]; // [work, finance, relation, health]
     if (metrics) {
       if (metrics.prepIntensity !== null) {
@@ -1338,23 +1336,37 @@
       if (flags.isMarried) st[2] += 0.10;
       else if (flags.inRelationship) st[2] += 0.06;
     }
+    if (cashShortage && (!metrics || metrics.savingsMonths === null)) st[1] -= 0.10;
     for (var i = 0; i < 4; i++) st[i] = Number(clamp(st[i], -0.75, 0.75).toFixed(4));
     return st;
   }
 
   function scoreLatent(lowerText, metrics) {
+    function polarity(token) {
+      var index = 0, positive = false, negative = false;
+      while ((index = lowerText.indexOf(token, index)) !== -1) {
+        if (hasNegationNear(lowerText, index, token.length)) negative = true;
+        else positive = true;
+        index += token.length;
+      }
+      return { positive: positive, negative: negative };
+    }
+
     var latent = {};
     for (var i = 0; i < cfg.LATENT_RULES.length; i++) {
       var rule = cfg.LATENT_RULES[i];
       var value = 0.50;
       for (var p = 0; p < rule.pos.length; p++) {
-        var pidx = lowerText.indexOf(rule.pos[p]);
-        if (pidx !== -1) value += hasNegationNear(lowerText, pidx, rule.pos[p].length) ? -0.07 : 0.085;
+        var pos = polarity(rule.pos[p]);
+        if (pos.positive) value += 0.085;
+        if (pos.negative) value -= 0.07;
       }
       for (var n = 0; n < rule.neg.length; n++) {
-        var nidx = lowerText.indexOf(rule.neg[n]);
-        if (nidx !== -1) value += hasNegationNear(lowerText, nidx, rule.neg[n].length) ? 0.05 : -0.085;
+        var neg = polarity(rule.neg[n]);
+        if (neg.positive) value -= 0.085;
+        if (neg.negative) value += 0.05;
       }
+      if (rule.axis === 'slack' && hasCashShortage(lowerText)) value -= 0.085;
       latent[rule.axis] = value;
     }
 
@@ -1441,7 +1453,7 @@
 
     var initialState = Array.isArray(opts.initialState) && opts.initialState.length === 4
       ? opts.initialState.map(function (x) { return Number(clamp(Number(x) || 0, -1.5, 1.5).toFixed(4)); })
-      : computeInitialState(metrics, initialFlags);
+      : computeInitialState(metrics, initialFlags, hasCashShortage(lower));
 
     var manualAge = opts.age !== undefined && opts.age !== null && String(opts.age).trim() !== '' &&
       Number.isFinite(parseInt(opts.age, 10)) && parseInt(opts.age, 10) >= 13 && parseInt(opts.age, 10) <= 85;
@@ -2887,8 +2899,8 @@
     var metaItem = EVENT_META[CATALOG[mi].id];
     if (metaItem) {
       CATALOG[mi].label = metaItem.label;
-      CATALOG[mi].annualProb = metaItem.p;
-      CATALOG[mi].allowedMonths = metaItem.m || null;
+      CATALOG[mi].annualProb = metaItem.annualProb;
+      CATALOG[mi].allowedMonths = metaItem.allowedMonths ? metaItem.allowedMonths.slice() : null;
       if (metaItem.domains && !CATALOG[mi].domains) CATALOG[mi].domains = metaItem.domains.slice();
     } else {
       CATALOG[mi].label = CATALOG[mi].label || CATALOG[mi].id;
@@ -3172,26 +3184,37 @@
     return total > 0 ? (matched / total) : 0;
   }
 
-  function pickUniqueDateInMonths(rng, startDate, endDate, usedMonthDays, allowedMonths) {
-    var pool = collectAllowedDates(startDate, endDate, allowedMonths);
-    if (!pool.length) pool = collectAllowedDates(startDate, endDate, null);
-    for (var t = 0; t < 40; t++) {
-      var cand = pool[Math.floor(rng() * pool.length)];
-      var key = josa.formatMonthDayKey(cand);
-      if (!usedMonthDays[key]) {
-        usedMonthDays[key] = true;
-        return cand;
+  function annualExposure(startDate, endDate, allowedMonths) {
+    var allowed = allowedMonths && allowedMonths.length ? allowedMonths : null;
+    var startYear = startDate.getFullYear(), startMonth = startDate.getMonth();
+    var endYear = endDate.getFullYear(), endMonth = endDate.getMonth();
+    var cursor = new Date(startYear, startMonth, 1);
+    var exposure = 0, cachedYear = null, daysPerYear = 0;
+    while (cursor.getFullYear() < endYear || (cursor.getFullYear() === endYear && cursor.getMonth() <= endMonth)) {
+      var year = cursor.getFullYear(), month = cursor.getMonth();
+      if (cachedYear !== year) {
+        cachedYear = year;
+        daysPerYear = 0;
+        for (var m = 0; m < 12; m++) {
+          if (!allowed || allowed.indexOf(m + 1) !== -1) daysPerYear += new Date(year, m + 1, 0).getDate();
+        }
       }
-    }
-    var fallbackPool = collectAllowedDates(startDate, endDate, null);
-    for (var f = 0; f < fallbackPool.length; f++) {
-      var fk = josa.formatMonthDayKey(fallbackPool[f]);
-      if (!usedMonthDays[fk]) {
-        usedMonthDays[fk] = true;
-        return fallbackPool[f];
+      if (!allowed || allowed.indexOf(month + 1) !== -1) {
+        var first = year === startYear && month === startMonth ? startDate.getDate() : 1;
+        var last = year === endYear && month === endMonth ? endDate.getDate() : new Date(year, month + 1, 0).getDate();
+        if (daysPerYear > 0) exposure += (last - first + 1) / daysPerYear;
       }
+      cursor.setMonth(month + 1);
     }
-    return pool[0] || new Date(startDate.getTime());
+    return exposure;
+  }
+
+  function periodProbability(baseAnnual, multiplier, exposure) {
+    if (!Number.isFinite(baseAnnual) || baseAnnual <= 0 || baseAnnual > 1) {
+      throw new Error('사건의 연간 확률은 0보다 크고 1 이하여야 합니다.');
+    }
+    if (multiplier <= 0 || exposure <= 0) return 0;
+    return baseAnnual >= 1 ? 1 : -Math.expm1(Math.log1p(-baseAnnual) * multiplier * exposure);
   }
 
   function macroHazardMultiplier(ev, macroId) {
@@ -3256,10 +3279,30 @@
     return '[' + macroLabel + '] ' + axisLabel + ' 중심의 ' + toneWord + ' (' + items.length + '건)';
   }
 
-  function targetCountForPeriod(snap) {
-    return snap.resolution === 'year'
-      ? (snap.severity >= 3 ? 4 : 3)
-      : (snap.resolution === 'month' ? (snap.severity >= 2 ? 2 : 1) : 1);
+  function buildCandidateSchedule(worldline, catalog) {
+    var rng = rngApi.mulberry32(rngApi.mixSeed(worldline.worldlineSeed, 0x53adbeef));
+    var count = 0;
+    var periods = worldline.timeline.map(function (snap) {
+      var cache = {};
+      var entries = [];
+      catalog.forEach(function (event) {
+        var key = event.allowedMonths && event.allowedMonths.length ? event.allowedMonths.join(',') : '*';
+        if (!cache[key]) cache[key] = collectAllowedDates(snap.startDate, snap.endDate, event.allowedMonths);
+        var dates = cache[key];
+        if (!dates.length) return;
+        entries.push({
+          event: event,
+          date: dates[Math.floor(rng() * dates.length)],
+          exposure: annualExposure(snap.startDate, snap.endDate, event.allowedMonths),
+          tie: rng()
+        });
+      });
+      entries.sort(function (a, b) { return a.date - b.date || a.tie - b.tie; });
+      count += entries.length;
+      return entries;
+    });
+    if (count > cfg.DEFAULT_SIM.eventCount) throw new Error('주요 사건 후보 수가 전체 이벤트 수를 초과했습니다.');
+    return { periods: periods, count: count };
   }
 
   function createPersonTracker(seed) {
@@ -3310,9 +3353,8 @@
     }).join(' / ');
   }
 
-  function* generateEventsForWorldline(profile, worldline, opts) {
+  function* generateEventsForWorldline(profile, worldline, opts, schedule) {
     var o = opts || {};
-    var catalog = getActiveCatalog(o.enabledPacks);
     var links = listCausalLinks();
     var intervention = o.intervention || null;
     var rng = rngApi.mulberry32(rngApi.mixSeed(worldline.worldlineSeed, 0x9e3779b9));
@@ -3343,7 +3385,6 @@
     var idOccCount = {};
     var usedTexts = {};
     var tagLastPeriod = {};
-    var usedMonthDays = {};
     var periodsOut = [];
     var flatEvents = [];
 
@@ -3356,22 +3397,17 @@
         state.isStudent = true;
       }
 
-      var targetCount = targetCountForPeriod(snap);
-
       var axisIdx = snap.dominantAxisIndex;
       var targetAxis = (cfg.AXES[axisIdx] || cfg.AXES[0]).id;
       var targetTone = snap.tone;
       var macroId = snap.macroId || 'normal';
       var macroLabel = snap.macroLabel || '평년 보합';
       var items = [];
-      var eventDates = [];
-      for (var dateIdx = 0; dateIdx < targetCount; dateIdx++) {
-        eventDates.push(pickUniqueDateInMonths(rng, snap.startDate, snap.endDate, usedMonthDays, null));
-      }
-      eventDates.sort(function (a, b) { return a.getTime() - b.getTime(); });
-
-      for (var k = 0; k < targetCount; k++) {
-        var eventDate = eventDates[k];
+      var candidates = schedule.periods[i];
+      for (var k = 0; k < candidates.length; k++) {
+        var candidate = candidates[k];
+        var chosen = candidate.event;
+        var eventDate = candidate.date;
         var currentValues = yield { timestamp: eventDate.getTime() };
         curAge = age + Math.max(0, eventDate.getFullYear() - startYear);
         if (stage === 'teen' && curAge >= 20) {
@@ -3379,70 +3415,35 @@
           state.isTeen = false;
           state.isStudent = true;
         }
-        var candidates = [];
-        for (var c = 0; c < catalog.length; c++) {
-          var ev = catalog[c];
-          if (!matchesConditions(ev, state, stage, curAge, domainKeys, i, permanentlyUsedIds, tagLastPeriod, idLastPeriod)) continue;
-          if (ev.allowedMonths && ev.allowedMonths.length) {
-            if (ev.allowedMonths.indexOf(eventDate.getMonth() + 1) === -1) continue;
-          }
-          candidates.push(ev);
+        if (!matchesConditions(chosen, state, stage, curAge, domainKeys, i, permanentlyUsedIds, tagLastPeriod, idLastPeriod)) {
+          yield null;
+          continue;
         }
-        if (!candidates.length) { yield null; continue; }
-
-        var weights = [];
-        var totalW = 0;
-        for (var j = 0; j < candidates.length; j++) {
-          var ce = candidates[j];
-          var w = Number(ce.annualProb || 0.10) * 10;
-          if (ce.allowedMonths && ce.allowedMonths.length) {
-            w *= Math.max(0.2, seasonalDayFraction(snap.startDate, snap.endDate, ce.allowedMonths));
-          }
-          if (ce.axis === targetAxis) w *= (k === 0 ? 3.2 : 1.7);
-          if (ce.tone === targetTone) w *= 1.8;
-          if (Math.abs((ce.severity || 2) - snap.severity) === 0) w *= 1.4;
-          if (ce.domains && ce.domains.length) {
-            var domHit = false;
-            for (var d = 0; d < domainKeys.length; d++) {
-              if (ce.domains.indexOf(domainKeys[d]) !== -1) { domHit = true; break; }
-            }
-            if (domHit) w *= 2.8;
-          }
-          w *= macroHazardMultiplier(ce, macroId);
-          w *= sdeStateHazardMultiplier(ce, currentValues || snap.values);
-          if (currentValues && currentValues.world) w *= currentValues.world.weightForEvent(ce);
-          var cInfo = causalMultiplierFor(ce.id, i, idLastPeriod, links);
-          w *= cInfo.mult;
-          if (intervention && intervention.eventProbMulByAxis && Number.isFinite(intervention.eventProbMulByAxis[ce.axis])) {
-            w *= intervention.eventProbMulByAxis[ce.axis];
-          }
-          weights.push({ w: w, causalFrom: cInfo.fromId });
-          totalW += w;
-        }
-
-        // Try up to 4 draws to avoid repeating exact static sentence text
-        var chosen = null;
-        var chosenCausal = null;
-        var evText = '';
-        for (var attempt = 0; attempt < 5; attempt++) {
-          var roll = rng() * totalW;
-          var pickIdx = candidates.length - 1;
-          for (var wi = 0; wi < candidates.length; wi++) {
-            roll -= weights[wi].w;
-            if (roll <= 0) { pickIdx = wi; break; }
-          }
-          var cand = candidates[pickIdx];
-          var txt = typeof cand.text === 'function'
-            ? cand.text({ rng: rng, age: curAge, stage: stage, state: state })
-            : String(cand.text);
-          if (!usedTexts[txt]) {
-            chosen = cand;
-            chosenCausal = weights[pickIdx].causalFrom;
-            evText = txt;
-            break;
+        var mult = macroHazardMultiplier(chosen, macroId) * sdeStateHazardMultiplier(chosen, currentValues || snap.values);
+        if (chosen.domains && chosen.domains.length) {
+          for (var d = 0; d < domainKeys.length; d++) {
+            if (chosen.domains.indexOf(domainKeys[d]) !== -1) { mult *= 1.55; break; }
           }
         }
-        if (!chosen) { yield null; continue; }
+        if (chosen.axis === 'finance' && chosen.tone === 'neg' && profile.latent.slack < 0.4) mult *= 1.35;
+        if (chosen.axis === 'work' && chosen.tone === 'pos' && profile.latent.momentum > 0.6) mult *= 1.25;
+        if (chosen.axis === 'health' && chosen.tone === 'neg' && profile.latent.sensitivity > 0.65) mult *= 1.25;
+        if (currentValues && currentValues.world) mult *= currentValues.world.weightForEvent(chosen);
+        var cInfo = causalMultiplierFor(chosen.id, i, idLastPeriod, links);
+        mult *= cInfo.mult;
+        if (intervention && intervention.eventProbMulByAxis && Number.isFinite(intervention.eventProbMulByAxis[chosen.axis])) {
+          mult *= intervention.eventProbMulByAxis[chosen.axis];
+        }
+        if (rng() >= periodProbability(Number(chosen.annualProb), mult, candidate.exposure)) {
+          yield null;
+          continue;
+        }
+        var chosenCausal = cInfo.fromId;
+        var evText = typeof chosen.text === 'function'
+          ? chosen.text({ rng: rng, age: curAge, stage: stage, state: state })
+          : String(chosen.text);
+        var baseText = evText, textOccurrence = 2;
+        while (usedTexts[evText]) evText = baseText + ' (' + (textOccurrence++) + '번째)';
 
         if (chosen.once === true) {
           permanentlyUsedIds[chosen.id] = true;
@@ -3536,11 +3537,10 @@
   }
 
   function createEventStream(profile, worldline, opts) {
+    var schedule = buildCandidateSchedule(worldline, getActiveCatalog(opts && opts.enabledPacks));
     return {
-      iterator: generateEventsForWorldline(profile, worldline, opts),
-      totalCandidates: worldline.timeline.reduce(function (sum, snap) {
-        return sum + targetCountForPeriod(snap);
-      }, 0)
+      iterator: generateEventsForWorldline(profile, worldline, opts, schedule),
+      totalCandidates: schedule.count
     };
   }
 
@@ -3564,7 +3564,7 @@
     var domainKeys = profile.domainKeys || [];
     var initSt = Array.isArray(profile.initialState) ? profile.initialState : [0, 0, 0, 0];
 
-    // Precompute exact CTMC transition & seasonal exposure matrix per period
+    // Distribute each annual baseline probability over its eligible calendar days.
     var periodTrans = [];
     var seasonMat = [];
     var macroLabels = cfg.MACRO_REGIMES.map(function (m) { return m.id; });
@@ -3574,7 +3574,7 @@
       periodTrans.push(engine && engine.computeTransitionMatrix ? engine.computeTransitionMatrix(dtY) : cfg.MACRO_TRANSITION);
       var sRow = new Float32Array(catalog.length);
       for (var ci = 0; ci < catalog.length; ci++) {
-        sRow[ci] = seasonalDayFraction(per.startDate, per.endDate, catalog[ci].allowedMonths);
+        sRow[ci] = annualExposure(per.startDate, per.endDate, catalog[ci].allowedMonths);
       }
       seasonMat.push(sRow);
     }
@@ -3633,8 +3633,8 @@
         var sRowP = seasonMat[p];
         for (var e = 0; e < catalog.length; e++) {
           var ev = catalog[e];
-          var seasonFrac = sRowP[e];
-          if (seasonFrac <= 0) continue;
+          var exposure = sRowP[e];
+          if (exposure <= 0) continue;
           if (!matchesConditions(ev, state, stage, curAge, domainKeys, p, permUsed, tagLast, idLast)) continue;
 
           var baseAnnual = Number(ev.annualProb || 0.08);
@@ -3652,9 +3652,7 @@
             mult *= intervention.eventProbMulByAxis[ev.axis];
           }
 
-          var effYears = dtYears * seasonFrac;
-          var lambda = Math.min(2.5, Math.max(0.002, baseAnnual * mult));
-          var pPeriod = 1 - Math.exp(-lambda * effYears);
+          var pPeriod = periodProbability(baseAnnual, mult, exposure);
 
           if (rng() < pPeriod) {
             occurred[e] = 1;
@@ -3730,7 +3728,8 @@
     createEventStream: createEventStream,
     describePeople: describePeople,
     estimateEventProbabilities: estimateEventProbabilities,
-    seasonalDayFraction: seasonalDayFraction
+    seasonalDayFraction: seasonalDayFraction,
+    annualExposure: annualExposure
   });
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -5592,7 +5591,7 @@
       box.innerHTML = '<div class="status">표시할 사건 확률 항목이 없습니다.</div>';
       return;
     }
-    var html = '<p class="status">아래 수치는 가정한 기저율과 계절성·상태·관계 조건을 적용한 별도 코호트의 빈도입니다. 기저율과 조정계수는 실측 출처가 확인되지 않았으며 개인의 실제 발생 확률로 검증되지 않았습니다. 구간은 시뮬레이션 표본오차만 반영합니다. 사건 로그 생성 방식과 코호트 계산 방식은 서로 다릅니다.</p>';
+    var html = '<p class="status">설정된 연간 기저 확률은 허용된 달의 날짜에 나누어 적용합니다. 아래는 상태·관계·개입 등으로 조정한 별도 코호트의 빈도이므로 기저 확률과 다를 수 있습니다. 기저율과 조정계수는 실측 출처가 확인되지 않았으며 개인의 실제 발생 확률로 검증되지 않았습니다. 구간은 시뮬레이션 표본오차만 반영합니다. 사건 기록은 실제 발생 순서와 도시 모델을 적용하므로 별도 코호트와 일치하지 않을 수 있습니다.</p>';
     html += '<table class="tbl"><thead><tr><th>사건</th><th>팩</th><th>영역</th><th>가정한 연간 기저율</th><th>모델 빈도 / 표본오차 구간 (' + cohort.cohortRuns.toLocaleString('ko-KR') + '회)</th></tr></thead><tbody>';
     cohort.items.forEach(function (it) {
       var bc = it.tone === 'pos' ? '#34d399' : (it.tone === 'neg' ? '#f87171' : '#fbbf24');
