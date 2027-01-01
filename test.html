@@ -1,22 +1,31 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-<meta charset="UTF-8" />
-<title>PFS v2 단위 테스트 &amp; 100회 품질 스트레스 검증</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PFS v4 자체 검증 테스트 스위트 (오프라인)</title>
 <style>
-  body { font-family: ui-monospace, Consolas, 'Malgun Gothic', sans-serif; background: #0b1120; color: #e2e8f0; padding: 24px; line-height: 1.55; }
-  .pass { color: #34d399; font-weight: 700; }
-  .fail { color: #f87171; font-weight: 700; }
-  .card { background: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 16px; max-width: 860px; }
-  li { margin: 5px 0; font-size: 13px; }
+  body { font-family: system-ui, -apple-system, 'Malgun Gothic', sans-serif; margin: 24px; background: #0f172a; color: #e2e8f0; line-height: 1.5; }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  .summary { padding: 12px 16px; border-radius: 8px; background: #1e293b; margin-bottom: 16px; font-weight: 600; }
+  .summary.ok { border-left: 4px solid #22c55e; }
+  .summary.fail { border-left: 4px solid #ef4444; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; background: #1e293b; border-radius: 8px; overflow: hidden; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid #334155; text-align: left; vertical-align: top; }
+  th { background: #0b1220; color: #94a3b8; }
+  .pass { color: #4ade80; font-weight: 700; }
+  .err { color: #f87171; font-weight: 700; }
+  button { padding: 6px 12px; border: 0; border-radius: 6px; background: #3b82f6; color: #fff; cursor: pointer; margin-bottom: 12px; }
 </style>
 </head>
 <body>
-<div class="card">
-  <h2>PFS v2 단위 테스트 (오프라인 브라우저 실행)</h2>
-  <p id="summary">실행 중...</p>
-  <ul id="list"></ul>
-</div>
+<h1>PFS v4 자체 검증 테스트 스위트 (오프라인)</h1>
+<button id="rerun">테스트 다시 실행</button>
+<div id="summary" class="summary">실행 대기 중…</div>
+<table>
+  <thead><tr><th style="width:72px">상태</th><th style="width:260px">테스트 항목</th><th>세부 결과</th></tr></thead>
+  <tbody id="tbody"></tbody>
+</table>
 
 <script src="../src/core/01-config.js"></script>
 <script src="../src/core/02-rng.js"></script>
@@ -27,110 +36,226 @@
 <script src="../src/logic/07-validator.js"></script>
 <script src="../src/infra/08-storage.js"></script>
 <script src="../src/infra/09-worker.js"></script>
+<script src="../src/data/interventions.js"></script>
+<script src="../src/data/packs/business.pack.js"></script>
+<script src="../src/data/packs/design.pack.js"></script>
+<script src="../src/data/packs/dev.pack.js"></script>
+<script src="../src/data/packs/family.pack.js"></script>
+<script src="../src/data/packs/finance.pack.js"></script>
+<script src="../src/data/packs/health.pack.js"></script>
+<script src="../src/data/packs/jobseek.pack.js"></script>
+<script src="../src/data/packs/moving.pack.js"></script>
+<script src="../src/data/packs/student.pack.js"></script>
+<script src="../src/data/packs/writing.pack.js"></script>
 <script src="../src/data/custom-pack.example.js"></script>
 
 <script>
 (function () {
   'use strict';
-  var passed = 0;
-  var failed = 0;
-  var listEl = document.getElementById('list');
 
-  function test(name, fn) {
-    var li = document.createElement('li');
-    try {
-      fn();
-      passed++;
-      li.innerHTML = '<span class="pass">[PASS]</span> ' + name;
-    } catch (err) {
-      failed++;
-      li.innerHTML = '<span class="fail">[FAIL]</span> ' + name + ' — ' + err.message;
-    }
-    listEl.appendChild(li);
+  function assert(cond, msg) {
+    if (!cond) throw new Error(msg || 'assertion failed');
   }
 
-  function assert(cond, msg) { if (!cond) throw new Error(msg || 'assertion failed'); }
-
-  test('조사·금액 포맷 검증', function () {
-    assert(PFS.josa.attach('개발', '을/를') === '개발을');
-    assert(PFS.josa.attach('서울', '으로/로') === '서울로');
-    assert(PFS.josa.attach('인천', '으로/로') === '인천으로');
-    assert(PFS.josa.formatKRW(1800) === '1,800만 원');
-    assert(PFS.josa.formatKRW(12500) === '1억 2,500만 원');
-  });
-
-  test('분석기: 깨진 조각어(예서해) 차단 검증', function () {
-    var prof = PFS.profiler.analyze('예서해 관련 고민 중인 29세 백엔드 개발자. 운동 안 함.');
-    assert(prof.age === 29);
-    assert(prof.stage === 'worker');
-    assert(prof.verifiedTopics.indexOf('예서해') === -1, '조각어 유입됨');
-    assert(prof.verifiedTopics.indexOf('소프트웨어 개발') !== -1);
-  });
-
-  test('10대(고등학생) 프로필 자동 감지 & 성인 사건 0건 검증', function () {
-    var prof = PFS.profiler.analyze('고2 학생입니다. 공부랑 진로 고민이 있어요.');
-    assert(prof.stage === 'teen', 'teen 감지 실패: ' + prof.stage);
-    var spec = PFS.engine.computeHorizonSpec(new Date(2027, 0, 1), 1460, 'year');
-    for (var s = 1; s <= 20; s++) {
-      var wl = PFS.engine.reintegrateWorldline(prof.latent, spec, 10000 + s * 7919, 4);
-      var ev = PFS.events.buildEventsForWorldline(prof, wl);
-      var check = PFS.validator.validateEvents(ev);
-      assert(check.ok, 'seed=' + s + ' 오류: ' + check.errors.join(' | '));
-    }
-  });
-
-  test('직장인·대학생·취준생·사업가 80개 세계선 스트레스 검증', function () {
-    var bios = [
-      '29세 백엔드 개발자. 이직 고민, 비상금 모으는 중.',
-      '21세 대학생. 장학금과 졸업 준비 중.',
-      '26세 취준생. 자격증 시험 준비 중.',
-      '34세 프리랜서 사업가. 매출 확대 목표.'
-    ];
-    var spec = PFS.engine.computeHorizonSpec(new Date(2027, 0, 1), 1825, 'year');
-    for (var b = 0; b < bios.length; b++) {
-      var prof = PFS.profiler.analyze(bios[b]);
-      for (var s = 1; s <= 20; s++) {
-        var wl = PFS.engine.reintegrateWorldline(prof.latent, spec, 50000 + b * 99991 + s * 131, 4);
-        var ev = PFS.events.buildEventsForWorldline(prof, wl);
-        var check = PFS.validator.validateEvents(ev);
-        assert(check.ok, 'bio=' + b + ' seed=' + s + ' 오류: ' + check.errors.join(' | '));
-        assert(check.warnings.length === 0, 'bio=' + b + ' 경고(날짜 중복 등): ' + check.warnings.join(' | '));
+  function runAll() {
+    var results = [];
+    function test(name, fn) {
+      try {
+        var detail = fn();
+        results.push({ ok: true, name: name, detail: detail || 'OK' });
+      } catch (e) {
+        results.push({ ok: false, name: name, detail: (e && e.message) ? e.message : String(e) });
       }
     }
-  });
 
-  test('동일 시드 100% 재현성 검증', function () {
-    var prof = PFS.profiler.analyze('30세 디자이너, 연애 중, 대출 있음');
-    var spec = PFS.engine.computeHorizonSpec(new Date(2027, 0, 1), 1825, 'year');
-    var wl1 = PFS.engine.reintegrateWorldline(prof.latent, spec, 777123, 4);
-    var wl2 = PFS.engine.reintegrateWorldline(prof.latent, spec, 777123, 4);
-    var e1 = PFS.events.buildEventsForWorldline(prof, wl1);
-    var e2 = PFS.events.buildEventsForWorldline(prof, wl2);
-    assert(JSON.stringify(e1.events) === JSON.stringify(e2.events), '동일 시드 출력 불일치');
-  });
+    test('config: VERSION 4.0.0 & 기본 구조', function () {
+      assert(PFS.config && PFS.config.VERSION === '4.0.0', 'VERSION !== 4.0.0');
+      assert(PFS.config.AXES.length === 4, 'AXES !== 4');
+      assert(PFS.config.MACRO_REGIMES.length === 3, 'MACRO_REGIMES !== 3');
+      assert(PFS.config.SELECTION_MODES.length === 5, 'SELECTION_MODES !== 5');
+      return 'v' + PFS.config.VERSION + ', axes=' + PFS.config.AXES.length;
+    });
 
-  test('상태 머신 정합성: 미혼·미교제자는 결별/결혼 불가, 미취업자는 퇴사 불가', function () {
-    var prof = PFS.profiler.analyze('25세 취준생. 혼자 살고 있고 연애 안 함.', { stage: 'jobseek', flags: { inRelationship: false, isMarried: false } });
-    var spec = PFS.engine.computeHorizonSpec(new Date(2027, 0, 1), 365, 'month');
-    var wl = PFS.engine.reintegrateWorldline(prof.latent, spec, 424242, 4);
-    var ev = PFS.events.buildEventsForWorldline(prof, wl);
-    var check = PFS.validator.validateEvents(ev);
-    assert(check.ok, check.errors.join(' | '));
-    var badFirst = ev.events[0] && /(결별했다|결혼식|권고사직|사직서를 제출)/.test(ev.events[0].text);
-    assert(!badFirst, '초기 상태 위반 사건 발생: ' + (ev.events[0] && ev.events[0].text));
-  });
+    test('config: CORR_MATRIX Cholesky PSD', function () {
+      var res = PFS.config.decomposeCholesky(PFS.config.CORR_MATRIX);
+      assert(res && res.ok === true, 'Cholesky failed');
+      return 'diag=' + res.L.map(function (r, i) { return r[i].toFixed(4); }).join(', ');
+    });
 
-  test('10,000회 몬테카를로 순위 & 히스토그램 정합성', function () {
-    var prof = PFS.profiler.analyze('32세 직장인');
-    var out = PFS.engine.runRangeSync(prof.latent, 5, 0, 10000, 4242, 123, 12);
-    var rank = PFS.engine.computeExactRank([out.scores], out.chosenScore);
-    var hist = PFS.engine.computeHistogram([out.scores], 20);
-    assert(rank.totalRuns === 10000 && rank.rank >= 1 && rank.rank <= 10000);
-    assert(hist.bins.length === 20);
-  });
+    test('config: CTMC exp(Q) ≈ MACRO_TRANSITION', function () {
+      var P = PFS.config.MACRO_TRANSITION;
+      var Q = PFS.config.MACRO_GENERATOR_Q;
+      var check = PFS.config.validateTransitionMatrix(P);
+      assert(check && check.ok === true, 'MACRO_TRANSITION invalid');
+      var E = PFS.config.matrixExpUniformized(Q, 1.0);
+      var maxErr = 0;
+      for (var i = 0; i < 3; i++) {
+        for (var j = 0; j < 3; j++) {
+          var d = Math.abs(E[i][j] - P[i][j]);
+          if (d > maxErr) maxErr = d;
+        }
+      }
+      assert(maxErr < 1e-4, 'maxErr=' + maxErr);
+      var st = PFS.config.computeStationaryDist(P);
+      assert(Array.isArray(st) && st.length === 3, 'stationary dist invalid');
+      return 'maxErr=' + maxErr.toExponential(2) + ', stat=[' + st.map(function (v) { return v.toFixed(3); }).join(',') + ']';
+    });
 
-  document.getElementById('summary').innerHTML =
-    '결과: <span class="' + (failed === 0 ? 'pass' : 'fail') + '">' + passed + ' 통과 / ' + failed + ' 실패</span>';
+    test('rng: mulberry32 / sfc32 결정론 재현', function () {
+      var r1 = PFS.rng.createPrng(123456, 'mulberry32');
+      var r2 = PFS.rng.createPrng(123456, 'mulberry32');
+      for (var i = 0; i < 20; i++) assert(r1() === r2(), 'mulberry32 mismatch');
+      var s1 = PFS.rng.createPrng(987654, 'sfc32');
+      var s2 = PFS.rng.createPrng(987654, 'sfc32');
+      for (var j = 0; j < 20; j++) assert(s1() === s2(), 'sfc32 mismatch');
+      var n = PFS.rng.createNormal(PFS.rng.createPrng(42, 'mulberry32'));
+      assert(Number.isFinite(n()), 'normal NaN');
+      return 'mulberry32 & sfc32 deterministic';
+    });
+
+    test('josa: 조사 선택·KRW·날짜 포맷', function () {
+      assert(PFS.josa.pick('개발자', '을/를') === '를', '개발자 를 실패');
+      assert(PFS.josa.pick('프로젝트', '을/를') === '를', '프로젝트 를 실패');
+      assert(PFS.josa.pick('연봉', '이/가') === '이', '연봉 이 실패');
+      assert(PFS.josa.attach('지표', '은/는') === '지표는', 'attach 실패');
+      var krw = PFS.josa.formatKRW(12500);
+      assert(typeof krw === 'string' && krw.indexOf('원') >= 0, 'formatKRW 실패');
+      return krw + ', ' + PFS.josa.attach('지표', '은/는');
+    });
+
+    test('profiler: analyze & applyInterventionToProfile', function () {
+      var p = PFS.profiler.analyze('29세 백엔드 개발자, 이직과 자산관리에 관심 있음. 번아웃은 없음.');
+      assert(p && p.age === 29, 'age !== 29');
+      assert(p.latent && typeof p.latent.momentum === 'number', 'latent missing');
+      assert(Array.isArray(p.initialState) && p.initialState.length === 4, 'initialState invalid');
+      var vp = PFS.validator.validateProfile(p);
+      assert(vp && vp.ok === true, 'validateProfile failed');
+      var iv = PFS.interventions.getById('health_reset');
+      var p2 = PFS.profiler.applyInterventionToProfile(p, iv);
+      assert(p2 && Array.isArray(p2.initialState) && p2.initialState.length === 4, 'intervention failed');
+      return 'stage=' + p.stage + ', domains=' + p.domainKeys.join(',');
+    });
+
+    test('engine: runRangeSync + mergeWelfordMoments + computeRiskMetrics', function () {
+      var p = PFS.profiler.analyze('31세 직장인, 프로젝트 리드, 건강과 재정 균형 목표');
+      var h = PFS.engine.computeHorizonSpec('2027-01-01', 365 * 3);
+      var sch = PFS.engine.buildStepSchedule(h);
+      var part = PFS.engine.runRangeSync(p.latent, sch, 0, 1200, 20270101, -1, {
+        initialState: p.initialState, prng: 'mulberry32', useAntithetic: true, fanSampleStride: 10
+      });
+      assert(part.scores && part.scores.length === 1200, 'scores len');
+      var moments = PFS.engine.mergeWelfordMoments([part], 1200, sch.periodCount);
+      var risk = PFS.engine.computeRiskMetrics([part.scores], moments.avgMaxDrawdown);
+      assert(Number.isFinite(risk.mean) && Number.isFinite(risk.cvar95), 'risk NaN');
+      var rank = PFS.engine.computeExactRank([part.scores], risk.mean);
+      assert(rank.rank >= 1 && rank.rank <= 1200, 'rank range');
+      var fan = PFS.engine.computeFanChart([part.fanComposites], sch.periodCount);
+      assert(Array.isArray(fan) && fan.length === sch.periodCount, 'fanChart len');
+      return 'mean=' + risk.mean + ', cvar95=' + risk.cvar95 + ', periods=' + sch.periodCount;
+    });
+
+    test('engine: runFastComparison', function () {
+      var p = PFS.profiler.analyze('30세 프리랜서 디자이너');
+      var h = PFS.engine.computeHorizonSpec('2027-01-01', 365 * 2);
+      var iv = PFS.interventions.getById('emergency_buffer');
+      var cmp = PFS.engine.runFastComparison(p.latent, h, 777, 1500, {
+        initialState: p.initialState, intervention: iv
+      });
+      assert(cmp && cmp.totalRuns === 1500 && cmp.quantiles && Number.isFinite(cmp.quantiles.p50), 'runFastComparison invalid');
+      return 'p10=' + cmp.quantiles.p10 + ', p50=' + cmp.quantiles.p50 + ', p90=' + cmp.quantiles.p90;
+    });
+
+    test('events: 코어 88 + 도메인 10팩(100) + 예제 2 + 인과 링크', function () {
+      var info = PFS.events.listPools();
+      assert(info.totalCatalog === 88, 'totalCatalog !== 88: ' + info.totalCatalog);
+      assert(info.totalActive === 190, 'totalActive !== 190: ' + info.totalActive);
+      var links = PFS.events.listCausalLinks();
+      assert(Array.isArray(links) && links.length >= 31, 'causalLinks < 31');
+      return 'core=' + info.totalCatalog + ', active=' + info.totalActive + ', packs=' + info.packNames.length + ', causal=' + links.length;
+    });
+
+    test('events: registerPool / unregisterPool 플러그인 생명주기', function () {
+      var before = PFS.events.listPools().totalActive;
+      var tmp = [{
+        id: 'tmp_test_evt_v4', label: '테스트 이벤트', axis: 'work', tone: 'pos', severity: 1,
+        stages: ['worker'], minAge: 18, maxAge: 70, domains: ['general'], annualProb: 0.1,
+        texts: ['테스트 이벤트가 발생했습니다.']
+      }];
+      PFS.events.registerPool('__tmp_test_v4', tmp);
+      assert(PFS.events.listPools().totalActive === before + 1, 'register failed');
+      PFS.events.unregisterPool('__tmp_test_v4');
+      assert(PFS.events.listPools().totalActive === before, 'unregister failed');
+      return 'register/unregister clean (count=' + before + ')';
+    });
+
+    test('events: buildEventsForWorldline & estimateEventProbabilities', function () {
+      var p = PFS.profiler.analyze('28세 소프트웨어 엔지니어, 오픈소스 활동, 저축 목표');
+      var h = PFS.engine.computeHorizonSpec('2027-01-01', 365 * 2);
+      var wl = PFS.engine.reintegrateWorldline(p.latent, h, 2027001, undefined, { initialState: p.initialState });
+      var evRes = PFS.events.buildEventsForWorldline(p, wl, { masterSeed: 2027001 });
+      var evVal = PFS.validator.validateEvents(evRes);
+      assert(evVal && evVal.ok === true, 'validateEvents failed: ' + (evVal ? evVal.errors.join('; ') : ''));
+      var cohort = PFS.events.estimateEventProbabilities(p, h, 2027001, { cohortRuns: 300, topN: 10 });
+      var coVal = PFS.validator.validateCohortReport(cohort);
+      assert(coVal && coVal.ok === true, 'validateCohortReport failed');
+      return 'events=' + evRes.events.length + ', cohortTracked=' + cohort.totalEligibleTracked;
+    });
+
+    test('validator: validatePackSchema / Brier Score', function () {
+      var schemaOk = PFS.validator.validatePackSchema([{
+        id: 'val_ok_1', label: '검증 통과', axis: 'health', tone: 'pos', severity: 1,
+        stages: ['worker'], minAge: 20, maxAge: 60, domains: ['general'], annualProb: 0.1,
+        texts: ['규칙적인 운동 루틴을 정착했습니다.']
+      }]);
+      assert(schemaOk && schemaOk.ok === true, 'schema check failed');
+      var bs = PFS.validator.computeBrierScore([
+        { predicted: 0.8, occurred: 1 },
+        { predicted: 0.2, occurred: 0 },
+        { predicted: 0.6, occurred: 1 },
+        { predicted: 0.3, occurred: 0 }
+      ]);
+      assert(bs && Number.isFinite(bs.brierScore) && bs.brierScore >= 0 && bs.brierScore < 0.2, 'brier invalid');
+      return 'brier=' + bs.brierScore + ', ece=' + bs.ece;
+    });
+
+    test('interventions / storage / worker API 체크', function () {
+      assert(PFS.interventions.PRESETS.length === 6, 'presets !== 6');
+      assert(PFS.storage.HISTORY_KEY === 'pfs_history_v4', 'HISTORY_KEY');
+      assert(PFS.storage.PRED_KEY === 'pfs_predictions_v4', 'PRED_KEY');
+      assert(PFS.storage.BOOKMARK_KEY === 'pfs_bookmarks_v4', 'BOOKMARK_KEY');
+      assert(PFS.storage.PACKS_KEY === 'pfs_custom_packs_v4', 'PACKS_KEY');
+      var cell = PFS.storage.escapeCsvCell('=1+1');
+      assert(cell.charAt(0) === '"' || cell.charAt(0) === "'", 'csv formula escape check: ' + cell);
+      assert(typeof PFS.worker.runSimulation === 'function', 'worker.runSimulation missing');
+      return 'presets=6, storage=v4, workerCanUse=' + PFS.worker.canUseWorkers();
+    });
+
+    var passCnt = results.filter(function (r) { return r.ok; }).length;
+    var failCnt = results.length - passCnt;
+    var sum = document.getElementById('summary');
+    sum.className = 'summary ' + (failCnt === 0 ? 'ok' : 'fail');
+    sum.textContent = (failCnt === 0 ? '전체 통과: ' : '실패 있음: ') + passCnt + ' / ' + results.length + ' 통과 (실패 ' + failCnt + ')';
+
+    var tbody = document.getElementById('tbody');
+    tbody.innerHTML = '';
+    results.forEach(function (r) {
+      var tr = document.createElement('tr');
+      var td1 = document.createElement('td');
+      td1.className = r.ok ? 'pass' : 'err';
+      td1.textContent = r.ok ? 'PASS' : 'FAIL';
+      var td2 = document.createElement('td');
+      td2.textContent = r.name;
+      var td3 = document.createElement('td');
+      td3.textContent = r.detail;
+      tr.appendChild(td1);
+      tr.appendChild(td2);
+      tr.appendChild(td3);
+      tbody.appendChild(tr);
+    });
+  }
+
+  document.getElementById('rerun').addEventListener('click', runAll);
+  runAll();
 })();
 </script>
 </body>

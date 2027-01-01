@@ -3,73 +3,96 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>미래 사건 기록 시뮬레이터 v2 (오프라인)</title>
+<title>미래 사건 기록 시뮬레이터 v4 (오프라인)</title>
 <style>
   :root {
     --bg: #0b1120; --panel: #111827; --card: #162033; --border: #263449;
     --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8;
-    --pos: #34d399; --neg: #f87171; --neu: #fbbf24;
+    --pos: #34d399; --neg: #f87171; --neu: #fbbf24; --purp: #a78bfa;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; padding: 24px 16px 56px; font-family: system-ui, 'Pretendard', 'Malgun Gothic', sans-serif; background: var(--bg); color: var(--text); line-height: 1.55; }
-  .wrap { max-width: 860px; margin: 0 auto; }
+  body { margin: 0; padding: 22px 16px 60px; font-family: system-ui, 'Malgun Gothic', sans-serif; background: var(--bg); color: var(--text); line-height: 1.55; }
+  .wrap { max-width: 980px; margin: 0 auto; }
   h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: -0.02em; }
   .sub { margin: 0 0 18px; font-size: 13px; color: var(--muted); }
   .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
-  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
   textarea, select, input[type="number"], input[type="text"] {
     width: 100%; background: #0f172a; color: var(--text); border: 1px solid #334155;
-    border-radius: 8px; padding: 9px 11px; font-family: inherit; font-size: 14px;
+    border-radius: 8px; padding: 8px 10px; font-family: inherit; font-size: 13.5px;
   }
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
-  @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
-  .checks { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; font-size: 13px; color: #cbd5e1; }
-  .checks label { display: flex; align-items: center; gap: 6px; margin: 0; cursor: pointer; font-size: 13px; color: #cbd5e1; }
-  .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; align-items: center; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 10px; }
+  .grid-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 10px; }
+  @media (max-width: 760px) { .grid, .grid-4, .grid-2, .grid-5 { grid-template-columns: 1fr; } }
+  .checks { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: 12.5px; color: #cbd5e1; }
+  .checks label { display: flex; align-items: center; gap: 5px; margin: 0; cursor: pointer; font-size: 12.5px; color: #cbd5e1; }
+  details.box { margin-top: 10px; background: #0f172a; border: 1px solid #263449; border-radius: 8px; padding: 9px 12px; }
+  details.box summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: #cbd5e1; }
+  .btns { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; align-items: center; }
   button {
-    padding: 9px 16px; border: 0; border-radius: 8px; background: var(--accent); color: #082f49;
-    font-weight: 700; font-size: 13px; cursor: pointer;
+    padding: 8px 13px; border: 0; border-radius: 8px; background: var(--accent); color: #082f49;
+    font-weight: 700; font-size: 12.5px; cursor: pointer;
   }
   button.sec { background: #263449; color: var(--text); font-weight: 600; }
+  button.warn { background: #4c1d95; color: #ede9fe; font-weight: 600; }
+  button.mini { padding: 4px 8px; font-size: 11px; border-radius: 6px; }
+  button.mini.on { background: var(--accent); color: #082f49; font-weight: 700; }
   button:disabled { opacity: 0.45; cursor: not-allowed; }
-  .status { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .status { font-size: 12px; color: var(--muted); margin-top: 9px; }
   .bar-wrap { height: 6px; background: #1e293b; border-radius: 99px; overflow: hidden; margin-top: 8px; display: none; }
   .bar { height: 100%; width: 0%; background: var(--accent); transition: width 0.08s linear; }
-  .meta-box { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; font-size: 13px; }
-  @media (max-width: 640px) { .meta-box { grid-template-columns: 1fr; } }
-  .meta-item { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
-  .meta-item strong { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
-  .toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-  .pill-row { display: flex; flex-wrap: wrap; gap: 6px; }
-  .pill { padding: 5px 10px; font-size: 12px; border-radius: 99px; background: #1e293b; color: #cbd5e1; border: 1px solid #334155; cursor: pointer; }
-  .pill.on { background: var(--accent); color: #082f49; border-color: var(--accent); font-weight: 700; }
-  .year-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
-  .year-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; border-bottom: 1px solid #263449; padding-bottom: 6px; margin-bottom: 8px; }
-  .year-title { font-weight: 700; font-size: 15px; }
-  .year-sum { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
-  .ev-row { display: grid; grid-template-columns: 118px 72px 1fr; gap: 8px; padding: 7px 0; border-top: 1px dashed #243247; font-size: 14px; align-items: baseline; }
-  .ev-row:first-of-type { border-top: 0; }
-  @media (max-width: 640px) { .ev-row { grid-template-columns: 1fr; gap: 2px; } }
-  .ev-date { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; color: #cbd5e1; }
-  .ev-badge { font-size: 11px; font-weight: 700; text-align: center; padding: 2px 6px; border-radius: 5px; display: inline-block; width: fit-content; }
-  .tone-pos { background: rgba(52,211,153,0.14); color: var(--pos); }
-  .tone-neg { background: rgba(248,113,113,0.14); color: var(--neg); }
-  .tone-neu { background: rgba(251,191,36,0.14); color: var(--neu); }
-  .ev-text { color: #f1f5f9; word-break: keep-all; }
-  .sev-3 { color: #fde68a; font-weight: 700; font-size: 11px; margin-left: 5px; }
-  .disclaimer { font-size: 11.5px; color: #64748b; margin-top: 16px; }
+  .meta-box { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; font-size: 13px; }
+  .report-box { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; font-size: 12px; }
+  @media (max-width: 760px) { .meta-box, .report-box { grid-template-columns: 1fr; } }
+  .meta-item { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; }
+  .meta-item strong { display: block; font-size: 10.5px; color: var(--muted); margin-bottom: 2px; }
+  .meta-item .val { font-size: 15px; font-weight: 700; color: #f8fafc; }
+  .sec-title { font-size: 13px; font-weight: 700; color: #cbd5e1; margin: 14px 0 6px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pill-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .pill { padding: 4px 10px; font-size: 12px; border-radius: 99px; background: #1e293b; color: #cbd5e1; border: 1px solid #334155; cursor: pointer; }
+  .pill.on { background: var(--accent); color: #082f49; font-weight: 700; border-color: var(--accent); }
+  .charts-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+  @media (max-width: 760px) { .charts-2 { grid-template-columns: 1fr; } }
+  .macro-bar { display: flex; height: 10px; border-radius: 99px; overflow: hidden; margin: 6px 0; background: #1e293b; }
+  .year-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+  .year-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .year-title { font-weight: 700; font-size: 14px; color: #f8fafc; }
+  .year-sum { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .macro-tag { font-size: 11px; padding: 2px 7px; border-radius: 99px; background: #1e293b; border: 1px solid #334155; color: #cbd5e1; }
+  .macro-boom { border-color: rgba(52,211,153,0.45); color: var(--pos); }
+  .macro-slowdown { border-color: rgba(248,113,113,0.45); color: var(--neg); }
+  .ev-row { display: grid; grid-template-columns: 108px 72px 1fr; gap: 8px; padding: 7px 0; border-top: 1px solid rgba(51,65,85,0.5); font-size: 13px; align-items: start; }
+  @media (max-width: 640px) { .ev-row { grid-template-columns: 1fr; gap: 3px; } }
+  .ev-date { color: #93c5fd; font-variant-numeric: tabular-nums; font-size: 12px; }
+  .ev-badge { display: inline-block; padding: 2px 6px; border-radius: 5px; font-size: 11px; font-weight: 700; text-align: center; }
+  .tone-pos { background: rgba(52,211,153,0.16); color: var(--pos); }
+  .tone-neg { background: rgba(248,113,113,0.16); color: var(--neg); }
+  .tone-neu { background: rgba(251,191,36,0.16); color: var(--neu); }
+  .sev-3 { color: #fbbf24; font-weight: 700; font-size: 11px; margin-left: 5px; }
+  .causal-chip { display: inline-block; font-size: 10.5px; color: #c4b5fd; background: rgba(167,139,250,0.14); border-radius: 4px; padding: 1px 5px; margin-left: 5px; }
+  .meta-chip { font-size: 11px; color: #64748b; margin-left: 5px; }
+  .tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .tbl th, .tbl td { padding: 6px 8px; border-bottom: 1px solid #1e293b; text-align: left; }
+  .tbl th { color: var(--muted); font-weight: 600; background: #0f172a; }
+  .prob-bar-bg { display: inline-block; width: 70px; height: 7px; background: #1e293b; border-radius: 99px; overflow: hidden; vertical-align: middle; margin-right: 6px; }
+  .prob-bar-fg { display: block; height: 100%; border-radius: 99px; }
+  .delta-pos { color: var(--pos); font-weight: 700; }
+  .delta-neg { color: var(--neg); font-weight: 700; }
+  .disclaimer { font-size: 11.5px; color: #64748b; margin-top: 12px; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>미래 사건 기록 시뮬레이터 v2</h1>
-  <p class="sub">100% 오프라인 · API 키 없음 · 상태 머신 기반 확정 사건 로그 (소설·잡무·모호 표현·날짜 중복 배제)</p>
+  <h1>미래 사건 기록 시뮬레이터 v4</h1>
+  <p class="sub" id="catalogSummary">100% 오프라인 · API 키 없음 · 정밀 Cholesky 4축 상관 + CTMC 연속시간 마르코프 거시국면 + Welford 온라인 모멘트 + VaR/CVaR/팬 차트 + 10개 도메인 확장팩 + 인과 체인</p>
 
   <div class="panel">
     <label for="bio">자기소개 (성격, 하는 일, 습관, 고민 자유 입력)</label>
     <textarea id="bio" rows="3">29세 백엔드 개발자. 야근이 가끔 있지만 운동은 꾸준히 하고 있음. 이직을 고민 중이고 비상금을 모으는 중이다.</textarea>
 
-    <div class="grid">
+    <div class="grid-4">
       <div>
         <label for="stage">현재 신분</label>
         <select id="stage">
@@ -83,54 +106,125 @@
       </div>
       <div>
         <label for="age">현재 나이 (선택)</label>
-        <input id="age" type="number" min="13" max="85" placeholder="비우면 자동 감지" />
+        <input id="age" type="number" min="13" max="85" placeholder="자동 감지" />
       </div>
       <div>
         <label for="days">시뮬레이션 기간</label>
         <select id="days">
+          <option value="30">1개월 (주별)</option>
           <option value="365">1년 (월별)</option>
           <option value="1095">3년 (연도별)</option>
           <option value="1825" selected>5년 (연도별)</option>
           <option value="3650">10년 (연도별)</option>
         </select>
       </div>
+      <div>
+        <label for="initMacro">시작 거시국면</label>
+        <select id="initMacro">
+          <option value="0">경기 확장</option>
+          <option value="1" selected>평년 보합</option>
+          <option value="2">경기 둔화</option>
+        </select>
+      </div>
     </div>
 
-    <div class="grid">
+    <div class="grid-4">
       <div>
         <label for="runs">몬테카를로 횟수</label>
         <select id="runs">
+          <option value="50000">5만 회 (초고속)</option>
           <option value="100000">10만 회 (빠름)</option>
+          <option value="500000">50만 회</option>
           <option value="1000000" selected>100만 회</option>
         </select>
       </div>
       <div>
+        <label for="selectionMode">대표 세계선 추첨 기준</label>
+        <select id="selectionMode">
+          <option value="most_realistic" selected>최빈·중심 대표 1개</option>
+          <option value="median">중앙값 P50 경로</option>
+          <option value="p90">상방 P90 경로 (상위 10%)</option>
+          <option value="p10">하방 P10 경로 (하위 10%)</option>
+          <option value="random">무작위 1개</option>
+        </select>
+      </div>
+      <div>
+        <label for="prngKind">난수 생성기 (PRNG)</label>
+        <select id="prngKind">
+          <option value="mulberry32" selected>mulberry32 (기본·초고속)</option>
+          <option value="sfc32">sfc32 (128비트 상태)</option>
+        </select>
+      </div>
+      <div>
         <label for="seed">시드 고정 (선택 · 재현용)</label>
-        <input id="seed" type="text" placeholder="비우면 매번 무작위" />
+        <input id="seed" type="text" placeholder="비우면 무작위" />
+      </div>
+    </div>
+
+    <div class="grid-3 grid">
+      <div>
+        <label for="interventionSel">What-If 개입 시나리오</label>
+        <select id="interventionSel"></select>
       </div>
       <div>
         <label for="viewMode">결과 보기</label>
         <select id="viewMode">
-          <option value="grouped" selected>연도·월별 요약 + 사건</option>
+          <option value="grouped" selected>연도·월별 요약 + 거시국면 + 사건</option>
           <option value="flat">날짜순 사건 기록만</option>
+        </select>
+      </div>
+      <div>
+        <label for="cohortRuns">결합 누적 확률표 코호트 횟수</label>
+        <select id="cohortRuns">
+          <option value="2000">2,000회 (빠름)</option>
+          <option value="4000" selected>4,000회 (권장)</option>
+          <option value="8000">8,000회 (정밀)</option>
         </select>
       </div>
     </div>
 
     <div class="checks">
-      <label><input id="chkRel" type="checkbox" /> 현재 연애 중</label>
+      <label><input id="chkRel" type="checkbox" /> 연애 중</label>
       <label><input id="chkMar" type="checkbox" /> 기혼</label>
-      <label><input id="chkSolo" type="checkbox" /> 자취·독립 거주</label>
-      <label><input id="chkLic" type="checkbox" /> 운전면허 보유</label>
-      <label><input id="chkDebt" type="checkbox" /> 상환 중인 대출 있음</label>
+      <label><input id="chkSolo" type="checkbox" /> 자취·독립</label>
+      <label><input id="chkLic" type="checkbox" /> 운전면허</label>
+      <label><input id="chkDebt" type="checkbox" /> 대출 상환</label>
+      <label><input id="chkCar" type="checkbox" /> 자차 보유</label>
+      <label><input id="chkHome" type="checkbox" /> 자가 보유</label>
+      <label><input id="chkPet" type="checkbox" /> 반려동물</label>
+      <label style="color:#38bdf8;"><input id="chkAnti" type="checkbox" checked /> 대칭 변량(분산 감소)</label>
     </div>
 
+    <details class="box">
+      <summary>정량 지표 보정 (선택 입력 · 초기 상태 벡터와 잠재 변수에 반영)</summary>
+      <div class="grid-5">
+        <div><label for="mSavings">비상금 (개월수)</label><input id="mSavings" type="number" min="0" max="60" placeholder="0~60" /></div>
+        <div><label for="mDebtRatio">부채 비율 (%)</label><input id="mDebtRatio" type="number" min="0" max="100" placeholder="0~100" /></div>
+        <div><label for="mExercise">주간 운동 (회)</label><input id="mExercise" type="number" min="0" max="7" placeholder="0~7" /></div>
+        <div><label for="mPrep">준비 강도 (0~100)</label><input id="mPrep" type="number" min="0" max="100" step="5" placeholder="0~100" /></div>
+        <div><label for="mSat">현재 만족도 (0~100)</label><input id="mSat" type="number" min="0" max="100" step="5" placeholder="0~100" /></div>
+      </div>
+    </details>
+
+    <details class="box">
+      <summary>도메인 확장팩 선택 &amp; 커스텀 JSON 팩 불러오기</summary>
+      <div id="packToggles" class="checks"></div>
+      <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <input id="packFileInput" type="file" accept=".json" style="width:auto;font-size:12px;padding:4px;" />
+        <span id="packImportMsg" class="status" style="margin:0;">에디터에서 내보낸 JSON 팩을 즉시 로드할 수 있습니다.</span>
+      </div>
+    </details>
+
     <div class="btns">
-      <button id="runBtn">100만 회 시뮬레이션 실행</button>
-      <button id="rerunBtn" class="sec" disabled>다른 세계선 뽑기</button>
-      <button id="copyBtn" class="sec" disabled>결과 복사</button>
-      <button id="csvBtn" class="sec" disabled>CSV 저장</button>
-      <button id="txtBtn" class="sec" disabled>TXT 저장</button>
+      <button id="runBtn">시뮬레이션 실행</button>
+      <button id="cancelBtn" class="sec" style="display:none;">중지</button>
+      <button id="abBtn" class="warn" disabled>A/B 개입 비교 (기본 vs 선택)</button>
+      <button id="rerunBtn" class="sec" disabled>다른 시드 재실행</button>
+      <button id="bmBtn" class="sec" disabled>시나리오 북마크</button>
+      <button id="copyBtn" class="sec" disabled>복사</button>
+      <button id="csvBtn" class="sec" disabled>CSV</button>
+      <button id="txtBtn" class="sec" disabled>TXT</button>
+      <button id="jsonBtn" class="sec" disabled>JSON</button>
     </div>
 
     <div class="bar-wrap" id="barWrap"><div class="bar" id="bar"></div></div>
@@ -139,19 +233,76 @@
 
   <div id="resultPanel" class="panel" style="display:none;">
     <div id="metaBox" class="meta-box"></div>
-    <div class="toolbar">
-      <div class="pill-row" id="filterRow">
-        <span class="pill on" data-axis="all">전체</span>
-        <span class="pill" data-axis="work">일·학업</span>
-        <span class="pill" data-axis="finance">재정</span>
-        <span class="pill" data-axis="relation">관계</span>
-        <span class="pill" data-axis="health">건강·생활</span>
+    <div id="reportBox" class="report-box"></div>
+    <div id="riskBox" class="report-box"></div>
+
+    <div class="charts-2">
+      <div>
+        <div class="sec-title" style="margin-top:4px;">
+          <span>분포 히스토그램 · VaR95 / P50 / P90</span>
+          <span id="histMeta" style="font-size:11px;color:var(--muted);font-weight:400;"></span>
+        </div>
+        <div id="histWrap"></div>
       </div>
+      <div>
+        <div class="sec-title" style="margin-top:4px;">
+          <span>기간별 팬 차트 (P10–P90 · P25–P75 · 선택 경로)</span>
+          <span id="fanMeta" style="font-size:11px;color:var(--muted);font-weight:400;"></span>
+        </div>
+        <div id="fanWrap"></div>
+      </div>
+    </div>
+
+    <div style="margin:8px 0 10px;">
+      <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);">
+        <span>전체 경로 거시국면 점유율 (CTMC 시뮬레이션)</span>
+        <span id="macroOccText">-</span>
+      </div>
+      <div class="macro-bar" id="macroBar"></div>
+    </div>
+
+    <div id="abPanel" style="display:none;margin:10px 0;"></div>
+    <div id="scenarioRow" class="pill-row" style="margin:10px 0;"></div>
+
+    <div class="sec-title">
+      <span>기간 내 사건 누적 발생 확률표 (상위 12개 · 계절성·SDE·인과 체인 반영)</span>
+      <button id="savePredBtn" class="sec mini" disabled>예측 검증 목록에 저장</button>
+    </div>
+    <div id="cohortBox" style="margin-bottom:14px;"></div>
+
+    <div class="pill-row" id="filterRow" style="margin:10px 0;">
+      <span class="pill on" data-axis="all">전체</span>
+      <span class="pill" data-axis="work">일·학업</span>
+      <span class="pill" data-axis="finance">재정</span>
+      <span class="pill" data-axis="relation">관계</span>
+      <span class="pill" data-axis="health">건강·생활</span>
     </div>
     <div id="timelineOut"></div>
   </div>
 
-  <p class="disclaimer">※ 브라우저 내부 수치 시뮬레이션으로 생성한 가상 사건 로그이며 실제 미래 예언이나 사실 보증이 아닙니다.</p>
+  <div class="panel" id="brierPanel">
+    <div class="sec-title" style="margin-top:0;">
+      <span>사후 예측 검증 (Brier · Log-Loss · BSS · ECE · 신뢰도 곡선)</span>
+      <span id="brierSummary" style="font-size:11.5px;color:var(--muted);font-weight:400;">판정 데이터 없음</span>
+    </div>
+    <div id="reliabilityWrap" style="margin-bottom:8px;"></div>
+    <div id="brierBox" class="status" style="margin-top:4px;">시뮬레이션 실행 후 "예측 검증 목록에 저장"을 눌러 실제 발생 여부를 기록하세요.</div>
+  </div>
+
+  <div class="panel">
+    <div class="sec-title" style="margin-top:0;">
+      <span>저장 데이터 백업 · 복원 &amp; 북마크</span>
+      <div class="pill-row">
+        <button id="backupExpBtn" class="sec mini">전체 백업 JSON</button>
+        <label class="sec mini" style="background:#263449;color:#e2e8f0;padding:4px 8px;border-radius:6px;cursor:pointer;margin:0;">
+          백업 복원 JSON<input id="backupImpInput" type="file" accept=".json" style="display:none;" />
+        </label>
+      </div>
+    </div>
+    <div id="bmBox" class="status" style="margin-top:4px;">저장된 북마크가 없습니다.</div>
+  </div>
+
+  <p class="disclaimer">※ 브라우저 내부 수치 시뮬레이션(정밀 Cholesky 4축 상관 SDE · CTMC 연속시간 마르코프 거시국면 · 가정 기저율·인과 체인 기반)으로 생성한 가상 사건 로그이며 실제 미래 예언이나 투자·의료 조언이 아닙니다.</p>
 </div>
 
 <script src="../src/core/01-config.js"></script>
@@ -163,194 +314,540 @@
 <script src="../src/logic/07-validator.js"></script>
 <script src="../src/infra/08-storage.js"></script>
 <script src="../src/infra/09-worker.js"></script>
+<script src="../src/data/interventions.js"></script>
+<script src="../src/data/packs/dev.pack.js"></script>
+<script src="../src/data/packs/design.pack.js"></script>
+<script src="../src/data/packs/business.pack.js"></script>
+<script src="../src/data/packs/student.pack.js"></script>
+<script src="../src/data/packs/jobseek.pack.js"></script>
+<script src="../src/data/packs/finance.pack.js"></script>
+<script src="../src/data/packs/health.pack.js"></script>
+<script src="../src/data/packs/writing.pack.js"></script>
+<script src="../src/data/packs/moving.pack.js"></script>
+<script src="../src/data/packs/family.pack.js"></script>
 <script src="../src/data/custom-pack.example.js"></script>
 
 <script>
 (function () {
   'use strict';
-
-  var lastRes = null;
-  var lastEv = null;
-  var lastText = '';
-  var activeAxis = 'all';
-  var cancelFn = null;
-
+  var lastRes = null, baseRes = null, lastEv = null, lastProfile = null, lastSpec = null, lastCohort = null, lastRunId = null;
+  var lastText = '', activeAxis = 'all', activeScenario = 'base', cancelFn = null;
   var $ = function (id) { return document.getElementById(id); };
-  var barWrap = $('barWrap');
-  var bar = $('bar');
-  var statusEl = $('status');
-  var resultPanel = $('resultPanel');
-  var metaBox = $('metaBox');
-  var timelineOut = $('timelineOut');
 
   function esc(s) {
-    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function initStaticUI() {
+    var ivSel = $('interventionSel');
+    (PFS.interventions ? PFS.interventions.PRESETS : []).forEach(function (pr) {
+      var opt = document.createElement('option');
+      opt.value = pr.id;
+      opt.textContent = pr.label;
+      opt.title = pr.desc;
+      ivSel.appendChild(opt);
+    });
+
+    // Restore saved custom packs from localStorage
+    PFS.storage.loadCustomPacks().forEach(function (pk) {
+      PFS.events.registerPool(pk.name, pk.events, { domain: pk.domain || null, label: pk.label || pk.name });
+    });
+    renderPackToggles();
+    renderBrierPanel();
+    renderBookmarks();
+  }
+
+  function renderPackToggles() {
+    var info = PFS.events.listPools();
+    $('catalogSummary').textContent = '100% 오프라인 · 코어 ' + info.totalCatalog + '개 + 확장팩 ' + info.pluginEntries + '개 = 총 ' + info.totalActive + '개 사건 · 인과 체인 ' + info.causalLinkCount + '개';
+    var box = $('packToggles');
+    box.innerHTML = '';
+    info.packNames.forEach(function (name) {
+      var meta = info.packs[name];
+      var lbl = document.createElement('label');
+      lbl.innerHTML = '<input type="checkbox" class="pack-chk" value="' + esc(name) + '" checked /> ' + esc(meta.label || name) + ' (' + meta.count + ')';
+      box.appendChild(lbl);
+    });
+  }
+
+  function getEnabledPacks() {
+    var chks = document.querySelectorAll('.pack-chk');
+    var list = [];
+    for (var i = 0; i < chks.length; i++) if (chks[i].checked) list.push(chks[i].value);
+    return list;
+  }
+
+  function renderHistogramSvg(hist, chosenScore, quantiles, risk) {
+    var bins = hist.bins, n = bins.length, maxC = 1;
+    for (var i = 0; i < n; i++) if (bins[i] > maxC) maxC = bins[i];
+    var W = 440, H = 148, padX = 18, padY = 22;
+    var bw = (W - padX * 2) / n;
+    var span = Math.max(1e-6, hist.max - hist.min);
+    var toX = function (v) { return padX + Math.max(0, Math.min(1, (v - hist.min) / span)) * (W - padX * 2); };
+    var rects = '';
+    for (var b = 0; b < n; b++) {
+      var bh = Math.max(1, (bins[b] / maxC) * (H - padY * 2));
+      var inMode = (b >= hist.modeBin - 1 && b <= hist.modeBin + 1);
+      rects += '<rect x="' + (padX + b * bw + 0.4).toFixed(1) + '" y="' + (H - padY - bh).toFixed(1) + '" width="' + Math.max(1, bw - 0.9).toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="' + (inMode ? '#38bdf8' : '#334155') + '" rx="1" />';
+    }
+    var markers = '';
+    if (risk && Number.isFinite(risk.var95)) {
+      var vx = toX(risk.var95).toFixed(1);
+      markers += '<line x1="' + vx + '" y1="12" x2="' + vx + '" y2="' + (H - padY) + '" stroke="#ef4444" stroke-width="1.3" /><text x="' + vx + '" y="' + (H - 5) + '" text-anchor="middle" font-size="9" fill="#fca5a5">VaR95</text>';
+    }
+    if (quantiles) {
+      [['P50', quantiles.p50, '#fbbf24'], ['P90', quantiles.p90, '#34d399']].forEach(function (m) {
+        var mx = toX(m[1]).toFixed(1);
+        markers += '<line x1="' + mx + '" y1="10" x2="' + mx + '" y2="' + (H - padY) + '" stroke="' + m[2] + '" stroke-dasharray="3,2" stroke-width="1.3" /><text x="' + mx + '" y="' + (H - 5) + '" text-anchor="middle" font-size="9.5" fill="' + m[2] + '">' + m[0] + '</text>';
+      });
+    }
+    var cx = toX(chosenScore).toFixed(1);
+    markers += '<line x1="' + cx + '" y1="6" x2="' + cx + '" y2="' + (H - padY) + '" stroke="#f8fafc" stroke-width="2" /><text x="' + cx + '" y="14" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">선택</text>';
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;background:#0f172a;border:1px solid #263449;border-radius:8px;display:block;">' + rects + markers + '</svg>';
+  }
+
+  function renderFanChartSvg(fanChart, worldline) {
+    if (!fanChart || !fanChart.length) return '<div class="status">팬 차트 데이터 없음</div>';
+    var W = 440, H = 148, padL = 32, padR = 14, padT = 12, padB = 22;
+    var n = fanChart.length;
+    var minY = Infinity, maxY = -Infinity;
+    fanChart.forEach(function (r) { if (r.p10 < minY) minY = r.p10; if (r.p90 > maxY) maxY = r.p90; });
+    if (worldline && worldline.timeline) {
+      worldline.timeline.forEach(function (t) { if (t.composite < minY) minY = t.composite; if (t.composite > maxY) maxY = t.composite; });
+    }
+    var padSpan = Math.max(0.25, (maxY - minY) * 0.12);
+    minY -= padSpan; maxY += padSpan;
+    var toX = function (i) { return n <= 1 ? padL : padL + (i / (n - 1)) * (W - padL - padR); };
+    var toY = function (v) { return padT + (1 - (v - minY) / (maxY - minY)) * (H - padT - padB); };
+    function poly(hiKey, loKey) {
+      var pts = [];
+      for (var i = 0; i < n; i++) pts.push(toX(i).toFixed(1) + ',' + toY(fanChart[i][hiKey]).toFixed(1));
+      for (var j = n - 1; j >= 0; j--) pts.push(toX(j).toFixed(1) + ',' + toY(fanChart[j][loKey]).toFixed(1));
+      return pts.join(' ');
+    }
+    var medPts = fanChart.map(function (r, i) { return toX(i).toFixed(1) + ',' + toY(r.p50).toFixed(1); }).join(' ');
+    var wlPts = (worldline && worldline.timeline) ? worldline.timeline.map(function (t, i) { return toX(i).toFixed(1) + ',' + toY(t.composite).toFixed(1); }).join(' ') : '';
+    var y0 = toY(0).toFixed(1);
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;background:#0f172a;border:1px solid #263449;border-radius:8px;display:block;">'
+      + '<line x1="' + padL + '" y1="' + y0 + '" x2="' + (W - padR) + '" y2="' + y0 + '" stroke="#334155" stroke-dasharray="2,3" />'
+      + '<polygon points="' + poly('p90', 'p10') + '" fill="rgba(56,189,248,0.16)" />'
+      + '<polygon points="' + poly('p75', 'p25') + '" fill="rgba(56,189,248,0.28)" />'
+      + '<polyline points="' + medPts + '" fill="none" stroke="#fbbf24" stroke-width="1.6" stroke-dasharray="4,2" />'
+      + (wlPts ? '<polyline points="' + wlPts + '" fill="none" stroke="#f8fafc" stroke-width="2" />' : '')
+      + '<text x="4" y="' + (padT + 8) + '" font-size="9" fill="#94a3b8">' + maxY.toFixed(1) + '</text>'
+      + '<text x="4" y="' + (H - padB) + '" font-size="9" fill="#94a3b8">' + minY.toFixed(1) + '</text>'
+      + '<text x="' + padL + '" y="' + (H - 5) + '" font-size="9" fill="#94a3b8">시작</text>'
+      + '<text x="' + (W - padR) + '" y="' + (H - 5) + '" text-anchor="end" font-size="9" fill="#94a3b8">' + n + '구간</text>'
+      + '</svg>';
+  }
+
+  function renderReliabilitySvg(buckets) {
+    if (!buckets || !buckets.length) return '';
+    var W = 380, H = 128, padL = 32, padR = 14, padT = 10, padB = 22;
+    var toX = function (pct) { return padL + (pct / 100) * (W - padL - padR); };
+    var toY = function (pct) { return padT + (1 - pct / 100) * (H - padT - padB); };
+    var pts = buckets.map(function (b) { return toX(b.avgPredictedPct).toFixed(1) + ',' + toY(b.observedPct).toFixed(1); }).join(' ');
+    var dots = buckets.map(function (b) {
+      return '<circle cx="' + toX(b.avgPredictedPct).toFixed(1) + '" cy="' + toY(b.observedPct).toFixed(1) + '" r="3.5" fill="#38bdf8" />';
+    }).join('');
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" style="max-width:420px;width:100%;height:auto;background:#0f172a;border:1px solid #263449;border-radius:8px;display:block;">'
+      + '<line x1="' + toX(0) + '" y1="' + toY(0) + '" x2="' + toX(100) + '" y2="' + toY(100) + '" stroke="#475569" stroke-dasharray="3,3" />'
+      + '<polyline points="' + pts + '" fill="none" stroke="#38bdf8" stroke-width="1.8" />' + dots
+      + '<text x="' + padL + '" y="' + (H - 5) + '" font-size="9" fill="#94a3b8">예측 0%</text>'
+      + '<text x="' + (W - padR) + '" y="' + (H - 5) + '" text-anchor="end" font-size="9" fill="#94a3b8">예측 100%</text>'
+      + '<text x="4" y="' + (padT + 8) + '" font-size="9" fill="#94a3b8">실제 100%</text>'
+      + '</svg>';
+  }
+
+  function renderCohortTable(cohort) {
+    var box = $('cohortBox');
+    if (!cohort || !cohort.items || !cohort.items.length) {
+      box.innerHTML = '<div class="status">표시할 사건 확률 항목이 없습니다.</div>';
+      return;
+    }
+    var html = '<table class="tbl"><thead><tr><th>사건</th><th>팩</th><th>영역</th><th>연간 기저율</th><th>기간 내 누적 발생 확률 (' + cohort.cohortRuns.toLocaleString('ko-KR') + '회)</th></tr></thead><tbody>';
+    cohort.items.forEach(function (it) {
+      var bc = it.tone === 'pos' ? '#34d399' : (it.tone === 'neg' ? '#f87171' : '#fbbf24');
+      html += '<tr><td>' + esc(it.label) + '</td><td style="color:#94a3b8;font-size:11px;">' + esc(it.pack || 'core') + '</td>'
+        + '<td><span class="ev-badge tone-' + it.tone + '">' + esc(it.axisLabel) + '</span></td>'
+        + '<td>연 ' + it.annualProbPct.toFixed(1) + '%</td>'
+        + '<td><span class="prob-bar-bg"><span class="prob-bar-fg" style="width:' + Math.min(100, it.probabilityPct).toFixed(1) + '%;background:' + bc + ';"></span></span>'
+        + '<strong>' + it.probabilityPct.toFixed(1) + '%</strong> <span style="color:#64748b;font-size:11px;">(' + it.hitCount.toLocaleString('ko-KR') + '건)</span></td></tr>';
+    });
+    box.innerHTML = html + '</tbody></table>';
+  }
+
+  function renderScenarioButtons() {
+    var row = $('scenarioRow');
+    if (!baseRes || !baseRes.scenarioSeeds) { row.innerHTML = ''; return; }
+    var ss = baseRes.scenarioSeeds;
+    var defs = [{ key: 'base', label: '기준 선정 경로', seed: baseRes.worldlineSeed, flip: baseRes.signFlip || 1 }];
+    if (ss.p10) defs.push({ key: 'p10', label: 'P10 하방 (' + ss.p10.score.toFixed(2) + ')', seed: ss.p10.seed, flip: ss.p10.signFlip || 1 });
+    if (ss.p50) defs.push({ key: 'p50', label: 'P50 중앙 (' + ss.p50.score.toFixed(2) + ')', seed: ss.p50.seed, flip: ss.p50.signFlip || 1 });
+    if (ss.p90) defs.push({ key: 'p90', label: 'P90 상방 (' + ss.p90.score.toFixed(2) + ')', seed: ss.p90.seed, flip: ss.p90.signFlip || 1 });
+    var html = '<span style="font-size:11.5px;color:#94a3b8;">즉시 시나리오 전환:</span>';
+    defs.forEach(function (d) {
+      html += '<button class="sec mini' + (activeScenario === d.key ? ' on' : '') + '" data-sc="' + d.key + '" data-seed="' + d.seed + '" data-flip="' + d.flip + '">' + esc(d.label) + '</button>';
+    });
+    row.innerHTML = html;
+  }
+
+  function switchScenario(scKey, seedVal, flipVal) {
+    if (!lastProfile || !lastSpec || !baseRes || !seedVal) return;
+    activeScenario = scKey;
+    var iv = PFS.interventions.getById($('interventionSel').value);
+    var wl = PFS.engine.reintegrateWorldline(lastProfile.latent, lastSpec, seedVal, lastSpec.substepsPerPeriod, {
+      initialState: lastProfile.initialState, initialMacroIdx: Number($('initMacro').value),
+      prng: $('prngKind').value, signFlip: Number(flipVal) || 1, intervention: iv
+    });
+    var nextMeta = Object.assign({}, baseRes, { worldlineSeed: wl.worldlineSeed, signFlip: wl.signFlip, chosenScore: wl.finalScore, worldline: wl });
+    if (scKey !== 'base' && baseRes.scenarioSeeds && baseRes.scenarioSeeds[scKey]) {
+      nextMeta.selectionReport = Object.assign({}, baseRes.selectionReport, { plausibilityScore: baseRes.scenarioSeeds[scKey].plausibility });
+    }
+    lastRes = nextMeta;
+    lastEv = PFS.events.buildEventsForWorldline(lastProfile, wl, { enabledPacks: getEnabledPacks(), intervention: iv });
+    render();
+  }
+
+  function renderBrierPanel() {
+    var resolved = PFS.storage.flattenResolvedPredictions();
+    var m = PFS.validator.computeBrierScore(resolved, 5);
+    if (m.count > 0) {
+      $('brierSummary').textContent = '판정 ' + m.count + '건 · Brier ' + m.brierScore.toFixed(4) + ' · LogLoss ' + m.logLoss.toFixed(4)
+        + ' · BSS ' + (m.brierSkillScore !== null ? m.brierSkillScore.toFixed(3) : '-') + ' · ECE ' + m.ece.toFixed(4);
+      $('reliabilityWrap').innerHTML = renderReliabilitySvg(m.buckets);
+    } else {
+      $('brierSummary').textContent = '판정 데이터 없음 (저장된 세트 ' + PFS.storage.loadPredictions().length + '개)';
+      $('reliabilityWrap').innerHTML = '';
+    }
+    var runs = PFS.storage.loadPredictions();
+    if (!runs.length) {
+      $('brierBox').innerHTML = '시뮬레이션 실행 후 "예측 검증 목록에 저장"을 눌러 실제 발생 여부를 기록하세요.';
+      return;
+    }
+    var latest = runs[0];
+    var html = '<div style="margin-bottom:6px;color:#cbd5e1;">최근 추적 세트: <strong>' + esc(latest.runId) + '</strong> (종료 예정: ' + esc(latest.endDateIso || '-') + ')</div>';
+    html += '<table class="tbl"><thead><tr><th>사건</th><th>예측 확률</th><th>실제 결과</th></tr></thead><tbody>';
+    latest.items.slice(0, 8).forEach(function (it) {
+      var st = it.occurred === true ? '발생함' : (it.occurred === false ? '미발생' : '미정');
+      html += '<tr><td>' + esc(it.label) + '</td><td>' + (it.predictedProb * 100).toFixed(1) + '%</td><td>'
+        + '<button class="sec mini' + (it.occurred === true ? ' on' : '') + '" data-brier-run="' + esc(latest.runId) + '" data-brier-ev="' + esc(it.eventId) + '" data-brier-val="true">발생</button> '
+        + '<button class="sec mini' + (it.occurred === false ? ' on' : '') + '" data-brier-run="' + esc(latest.runId) + '" data-brier-ev="' + esc(it.eventId) + '" data-brier-val="false">미발생</button> '
+        + '<span style="font-size:11px;color:#94a3b8;margin-left:4px;">' + st + '</span></td></tr>';
+    });
+    $('brierBox').innerHTML = html + '</tbody></table>';
+  }
+
+  function renderBookmarks() {
+    var list = PFS.storage.loadBookmarks();
+    var box = $('bmBox');
+    if (!list.length) { box.innerHTML = '저장된 북마크가 없습니다.'; return; }
+    var html = '<table class="tbl"><thead><tr><th>이름</th><th>시드</th><th>점수</th><th>적합도</th><th>개입</th><th></th></tr></thead><tbody>';
+    list.forEach(function (b) {
+      html += '<tr><td>' + esc(b.name) + '</td><td>' + b.worldlineSeed + '</td><td>' + Number(b.chosenScore).toFixed(3) + '</td>'
+        + '<td>' + (b.plausibilityScore !== null ? b.plausibilityScore : '-') + '</td><td>' + esc(b.interventionId) + '</td>'
+        + '<td><button class="sec mini" data-del-bm="' + esc(b.id) + '">삭제</button></td></tr>';
+    });
+    box.innerHTML = html + '</tbody></table>';
   }
 
   function buildPlainText(res, evRes) {
+    var sr = res.selectionReport;
     var lines = [
-      '[세계선] #' + res.rank.rank.toLocaleString('ko-KR') + ' / ' + res.rank.totalRuns.toLocaleString('ko-KR')
-        + ' (상위 ' + res.rank.topPercentile + '%) · 시드 ' + res.worldlineSeed,
-      '[상태 변화] 시작: ' + evRes.initialState.age + '세 · ' + evRes.initialState.stage
-        + (evRes.initialState.tags.length ? ' (' + evRes.initialState.tags.join(', ') + ')' : '')
-        + ' -> 종료: ' + evRes.finalState.age + '세 · ' + evRes.finalState.stage
-        + (evRes.finalState.tags.length ? ' (' + evRes.finalState.tags.join(', ') + ')' : ''),
+      '[세계선 v4] 기준순위 #' + baseRes.rank.rank.toLocaleString('ko-KR') + ' / ' + baseRes.rank.totalRuns.toLocaleString('ko-KR')
+        + ' (상위 ' + baseRes.rank.topPercentile + '%) · 시드 ' + res.worldlineSeed + ' · 점수 ' + Number(res.chosenScore).toFixed(4),
+      sr ? '[선정] 적합도 ' + sr.plausibilityScore + '/100 · 평균 편차 ' + sr.avgZDeviation + 'σ · PRNG ' + sr.prng + (sr.useAntithetic ? ' (대칭변량)' : '') : '',
+      '[상태] ' + evRes.initialState.age + '세 ' + evRes.initialState.stage + ' -> ' + evRes.finalState.age + '세 ' + evRes.finalState.stage,
       ''
-    ];
-    if ($('viewMode').value === 'flat') {
-      evRes.events.forEach(function (ev) { lines.push(ev.line); });
-    } else {
-      evRes.periods.forEach(function (p) {
-        lines.push('[' + p.title + '] ' + p.summary);
-        p.events.forEach(function (ev) { lines.push('- ' + ev.line); });
-        lines.push('');
+    ].filter(Boolean);
+    evRes.periods.forEach(function (p) {
+      lines.push('[' + p.title + ' · ' + p.macroLabel + '] ' + p.summary);
+      p.events.forEach(function (ev) {
+        lines.push('- ' + ev.line + (ev.causalFrom ? ' (연쇄:' + ev.causalFrom + ')' : ''));
       });
-    }
-    return lines.join('\n').trim();
+      lines.push('');
+    });
+    return lines.join('
+').trim();
   }
 
   function render() {
-    if (!lastRes || !lastEv) return;
-    resultPanel.style.display = 'block';
+    if (!lastRes || !lastEv || !baseRes) return;
+    $('resultPanel').style.display = 'block';
+    var vEv = PFS.validator.validateEvents(lastEv);
+    var vSim = PFS.validator.validateSimulationResult(baseRes);
+    var sr = lastRes.selectionReport || {};
+    var rm = baseRes.riskMetrics || {};
+    var mo = baseRes.macroOccupancyPct || { boom: 27, normal: 50, slowdown: 23 };
 
     var initTags = lastEv.initialState.tags.length ? ' · ' + lastEv.initialState.tags.join(', ') : '';
     var endTags = lastEv.finalState.tags.length ? ' · ' + lastEv.finalState.tags.join(', ') : '';
-    var vEv = PFS.validator.validateEvents(lastEv);
+    var scLabel = activeScenario === 'base'
+      ? ('#' + baseRes.rank.rank.toLocaleString('ko-KR') + ' / ' + baseRes.rank.totalRuns.toLocaleString('ko-KR') + ' (상위 ' + baseRes.rank.topPercentile + '%)')
+      : (activeScenario.toUpperCase() + ' 비교 경로 · 점수 ' + Number(lastRes.chosenScore).toFixed(4));
 
-    metaBox.innerHTML =
-      '<div class="meta-item"><strong>추첨 세계선</strong>#' + lastRes.rank.rank.toLocaleString('ko-KR') + ' / ' + lastRes.rank.totalRuns.toLocaleString('ko-KR') + ' (상위 ' + lastRes.rank.topPercentile + '%) · 시드 ' + lastRes.worldlineSeed + '</div>' +
-      '<div class="meta-item"><strong>상태 변화 (' + lastRes.mode + ')</strong>' + esc(lastEv.initialState.age + '세 ' + lastEv.initialState.stage + initTags) + ' → ' + esc(lastEv.finalState.age + '세 ' + lastEv.finalState.stage + endTags) + '</div>';
+    $('metaBox').innerHTML =
+      '<div class="meta-item"><strong>현재 표시 세계선 · 시드 ' + lastRes.worldlineSeed + '</strong>' + esc(scLabel) + '</div>' +
+      '<div class="meta-item"><strong>상태 변화 (' + esc(baseRes.mode) + ')</strong>' + esc(lastEv.initialState.age + '세 ' + lastEv.initialState.stage + initTags) + ' → ' + esc(lastEv.finalState.age + '세 ' + lastEv.finalState.stage + endTags) + '</div>';
+
+    $('reportBox').innerHTML =
+      '<div class="meta-item"><strong>현실 적합도 (Plausibility)</strong><div class="val">' + (sr.plausibilityScore !== undefined ? sr.plausibilityScore + ' / 100' : '-') + '</div></div>' +
+      '<div class="meta-item"><strong>평균 편차 / 충격</strong><div class="val">' + (sr.avgZDeviation !== undefined ? sr.avgZDeviation + 'σ · ' + sr.selectedShockCount + '회' : '-') + '</div></div>' +
+      '<div class="meta-item"><strong>MC-재생 일치 오차</strong><div class="val">' + (sr.scoreConsistencyDelta !== undefined ? sr.scoreConsistencyDelta : '-') + '</div></div>' +
+      '<div class="meta-item"><strong>PRNG / 분산감소</strong><div class="val" style="font-size:13px;">' + esc(sr.prng || 'mulberry32') + (sr.useAntithetic ? ' + AV' : '') + '</div></div>';
+
+    $('riskBox').innerHTML =
+      '<div class="meta-item"><strong>VaR 95% / CVaR 95%</strong><div class="val">' + (rm.var95 !== undefined ? rm.var95.toFixed(2) + ' / ' + rm.cvar95.toFixed(2) : '-') + '</div></div>' +
+      '<div class="meta-item"><strong>평균 최대 낙폭 (MDD)</strong><div class="val">' + (rm.avgMaxDrawdown !== null && rm.avgMaxDrawdown !== undefined ? rm.avgMaxDrawdown.toFixed(3) : '-') + '</div></div>' +
+      '<div class="meta-item"><strong>왜도 (Skewness)</strong><div class="val">' + (rm.skewness !== undefined ? rm.skewness.toFixed(3) : '-') + '</div></div>' +
+      '<div class="meta-item"><strong>초과 첨도 (Kurtosis)</strong><div class="val">' + (rm.excessKurtosis !== undefined ? rm.excessKurtosis.toFixed(3) : '-') + '</div></div>';
+
+    if (baseRes.histogram) {
+      $('histWrap').innerHTML = renderHistogramSvg(baseRes.histogram, lastRes.chosenScore, baseRes.quantiles, rm);
+      $('histMeta').textContent = '최빈밀도 ' + baseRes.histogram.modeDensityPct + '% · P50=' + baseRes.quantiles.p50;
+    }
+    $('fanWrap').innerHTML = renderFanChartSvg(baseRes.fanChart, lastRes.worldline);
+    $('fanMeta').textContent = '흰선=선택 · 노랑=P50';
+
+    $('macroOccText').textContent = '확장 ' + mo.boom + '% · 보합 ' + mo.normal + '% · 둔화 ' + mo.slowdown + '%';
+    $('macroBar').innerHTML =
+      '<div style="width:' + mo.boom + '%;background:#34d399;" title="경기 확장"></div>' +
+      '<div style="width:' + mo.normal + '%;background:#64748b;" title="평년 보합"></div>' +
+      '<div style="width:' + mo.slowdown + '%;background:#f87171;" title="경기 둔화"></div>';
+
+    renderScenarioButtons();
+    renderCohortTable(lastCohort);
 
     var mode = $('viewMode').value;
     var html = '';
-
     if (mode === 'flat') {
       var list = lastEv.events.filter(function (ev) { return activeAxis === 'all' || ev.axis === activeAxis; });
-      if (!list.length) {
-        html = '<p class="status">선택한 영역의 사건이 없습니다.</p>';
-      } else {
-        html = '<div class="year-card">';
-        list.forEach(function (ev) {
-          var sevMark = ev.severity >= 3 ? '<span class="sev-3">★ 핵심</span>' : '';
-          html += '<div class="ev-row">' +
-            '<div class="ev-date">' + esc(ev.date) + '</div>' +
-            '<div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div>' +
-            '<div class="ev-text">' + esc(ev.text) + sevMark + '</div>' +
-          '</div>';
-        });
-        html += '</div>';
-      }
+      html = '<div class="year-card">' + list.map(function (ev) {
+        var sevMark = ev.severity >= 3 ? '<span class="sev-3">★ 핵심</span>' : '';
+        var causalMark = ev.causalFrom ? '<span class="causal-chip">↳ 연쇄(' + esc(ev.causalFrom) + ')</span>' : '';
+        return '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">[' + esc(ev.macroLabel) + ' · 연 ' + (ev.annualProb * 100).toFixed(1) + '%]</span></div></div>';
+      }).join('') + '</div>';
     } else {
       lastEv.periods.forEach(function (p) {
         var evs = p.events.filter(function (ev) { return activeAxis === 'all' || ev.axis === activeAxis; });
         if (!evs.length) return;
-        html += '<div class="year-card">' +
-          '<div class="year-head"><div class="year-title">' + esc(p.title) + '</div></div>' +
-          '<div class="year-sum">' + esc(p.summary) + '</div>';
+        var mCls = p.macroId === 'boom' ? 'macro-tag macro-boom' : (p.macroId === 'slowdown' ? 'macro-tag macro-slowdown' : 'macro-tag');
+        html += '<div class="year-card"><div class="year-head"><div class="year-title">' + esc(p.title) + '</div><span class="' + mCls + '">' + esc(p.macroLabel) + '</span></div><div class="year-sum">' + esc(p.summary) + '</div>';
         evs.forEach(function (ev) {
           var sevMark = ev.severity >= 3 ? '<span class="sev-3">★ 핵심</span>' : '';
-          html += '<div class="ev-row">' +
-            '<div class="ev-date">' + esc(ev.date) + '</div>' +
-            '<div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div>' +
-            '<div class="ev-text">' + esc(ev.text) + sevMark + '</div>' +
-          '</div>';
+          var causalMark = ev.causalFrom ? '<span class="causal-chip">↳ 연쇄(' + esc(ev.causalFrom) + ')</span>' : '';
+          html += '<div class="ev-row"><div class="ev-date">' + esc(ev.date) + '</div><div><span class="ev-badge tone-' + ev.tone + '">' + esc(ev.axisLabel) + '</span></div><div class="ev-text">' + esc(ev.text) + sevMark + causalMark + '<span class="meta-chip">(연 ' + (ev.annualProb * 100).toFixed(1) + '%)</span></div></div>';
         });
         html += '</div>';
       });
     }
-
-    timelineOut.innerHTML = html;
+    $('timelineOut').innerHTML = html;
     lastText = buildPlainText(lastRes, lastEv);
-    statusEl.textContent = '완료 · 사건 ' + lastEv.events.length + '건 · 품질검증 ' + (vEv.ok ? '통과 (오류 0건)' : '오류 ' + vEv.errors.length + '건');
+    $('status').textContent = '완료 · 사건 ' + lastEv.events.length + '건 · 품질검증 ' + (vEv.ok ? '통과' : '오류 ' + vEv.errors.length) + ' · 날짜중복 ' + vEv.warnings.length + ' · 엔진검증 ' + (vSim.ok ? '통과' : '오류 ' + vSim.errors.length);
+  }
+
+  function readProfile() {
+    var mf = {};
+    if ($('chkRel').checked) mf.inRelationship = true;
+    if ($('chkMar').checked) mf.isMarried = true;
+    if ($('chkSolo').checked) mf.livesAlone = true;
+    if ($('chkLic').checked) mf.hasLicense = true;
+    if ($('chkDebt').checked) mf.hasDebt = true;
+    if ($('chkCar').checked) mf.hasCar = true;
+    if ($('chkHome').checked) mf.ownsHome = true;
+    if ($('chkPet').checked) mf.hasPet = true;
+    var rawProf = PFS.profiler.analyze($('bio').value, {
+      age: $('age').value || undefined,
+      stage: $('stage').value || undefined,
+      flags: mf,
+      metrics: {
+        savingsMonths: $('mSavings').value, debtRatioPct: $('mDebtRatio').value,
+        exercisePerWeek: $('mExercise').value, prepIntensity: $('mPrep').value, satisfaction: $('mSat').value
+      }
+    });
+    var iv = PFS.interventions.getById($('interventionSel').value);
+    return { raw: rawProf, adjusted: PFS.profiler.applyInterventionToProfile(rawProf, iv), intervention: iv };
   }
 
   function execute(forceRandomSeed) {
     if (cancelFn) { cancelFn(); cancelFn = null; }
-
-    var manualFlags = {};
-    if ($('chkRel').checked) manualFlags.inRelationship = true;
-    if ($('chkMar').checked) manualFlags.isMarried = true;
-    if ($('chkSolo').checked) manualFlags.livesAlone = true;
-    if ($('chkLic').checked) manualFlags.hasLicense = true;
-    if ($('chkDebt').checked) manualFlags.hasDebt = true;
-
-    var profile = PFS.profiler.analyze($('bio').value, {
-      age: $('age').value || undefined,
-      stage: $('stage').value || undefined,
-      flags: manualFlags
-    });
-
-    var pCheck = PFS.validator.validateProfile(profile);
-    if (!pCheck.ok) {
-      statusEl.textContent = '입력 분석 오류: ' + pCheck.errors.join(', ');
-      return;
-    }
-
+    var bundle = readProfile();
+    var pCheck = PFS.validator.validateProfile(bundle.adjusted);
+    if (!pCheck.ok) { $('status').textContent = '입력 오류: ' + pCheck.errors.join(', '); return; }
     var spec = PFS.engine.computeHorizonSpec(new Date(), Number($('days').value) || 1825, 'auto');
     var totalRuns = Number($('runs').value) || 1000000;
     var seedRaw = $('seed').value.trim();
     var masterSeed = (!forceRandomSeed && /^\d+$/.test(seedRaw)) ? (parseInt(seedRaw, 10) >>> 0) : 0;
+    var enabledPacks = getEnabledPacks();
 
-    barWrap.style.display = 'block';
-    bar.style.width = '0%';
-    statusEl.textContent = '시뮬레이션 진행 중... 0.0%';
+    $('barWrap').style.display = 'block';
+    $('bar').style.width = '0%';
+    $('cancelBtn').style.display = 'inline-block';
+    $('status').textContent = '시뮬레이션 진행 중... 0.0%';
 
     cancelFn = PFS.worker.runSimulation(
-      profile.latent,
-      spec,
-      { totalRuns: totalRuns, masterSeed: masterSeed },
+      bundle.adjusted.latent, spec,
+      {
+        totalRuns: totalRuns, masterSeed: masterSeed,
+        selectionMode: $('selectionMode').value || 'most_realistic',
+        prng: $('prngKind').value || 'mulberry32',
+        useAntithetic: $('chkAnti').checked,
+        initialState: bundle.adjusted.initialState,
+        initialMacroIdx: Number($('initMacro').value),
+        intervention: bundle.intervention
+      },
       function (done, total) {
         var pct = (done * 100) / total;
-        bar.style.width = pct.toFixed(1) + '%';
-        statusEl.textContent = '시뮬레이션 진행 중... ' + pct.toFixed(1) + '% (' + done.toLocaleString('ko-KR') + ' / ' + total.toLocaleString('ko-KR') + ')';
+        $('bar').style.width = pct.toFixed(1) + '%';
+        $('status').textContent = '진행 중... ' + pct.toFixed(1) + '% (' + done.toLocaleString('ko-KR') + ' / ' + total.toLocaleString('ko-KR') + ')';
       },
       function (res) {
         cancelFn = null;
-        bar.style.width = '100%';
-        setTimeout(function () { barWrap.style.display = 'none'; }, 350);
+        $('cancelBtn').style.display = 'none';
+        $('bar').style.width = '100%';
+        setTimeout(function () { $('barWrap').style.display = 'none'; }, 300);
 
-        lastRes = res;
-        lastEv = PFS.events.buildEventsForWorldline(profile, res.worldline);
-        render();
-
-        ['rerunBtn', 'copyBtn', 'csvBtn', 'txtBtn'].forEach(function (id) { $(id).disabled = false; });
-
-        PFS.storage.saveRun({
-          worldlineSeed: res.worldlineSeed,
-          masterSeed: res.masterSeed,
-          totalRuns: res.rank.totalRuns,
-          horizonDays: spec.totalDays,
-          rank: res.rank,
+        lastProfile = bundle.adjusted; lastSpec = spec; baseRes = res; lastRes = res; activeScenario = 'base';
+        lastEv = PFS.events.buildEventsForWorldline(bundle.adjusted, res.worldline, { enabledPacks: enabledPacks, intervention: bundle.intervention });
+        lastCohort = PFS.events.estimateEventProbabilities(bundle.adjusted, spec, res.masterSeed, {
+          cohortRuns: Number($('cohortRuns').value) || 4000, topN: 12,
+          enabledPacks: enabledPacks, intervention: bundle.intervention
+        });
+        lastRunId = PFS.storage.saveRun({
+          worldlineSeed: res.worldlineSeed, masterSeed: res.masterSeed, totalRuns: res.rank.totalRuns,
+          horizonDays: spec.totalDays, selectionMode: $('selectionMode').value,
+          plausibilityScore: res.selectionReport ? res.selectionReport.plausibilityScore : null,
+          modeDensityPct: res.histogram ? res.histogram.modeDensityPct : null,
+          quantiles: res.quantiles, riskMetrics: res.riskMetrics, rank: res.rank,
           summaryText: lastEv.events[0] ? lastEv.events[0].line : ''
         });
+        render();
+        ['abBtn', 'rerunBtn', 'bmBtn', 'copyBtn', 'csvBtn', 'txtBtn', 'jsonBtn', 'savePredBtn'].forEach(function (id) { $(id).disabled = false; });
       }
     );
   }
 
+  function runABCompare() {
+    if (!lastSpec || !baseRes) return;
+    var bundle = readProfile();
+    var iv = bundle.intervention;
+    if (iv.id === 'none') {
+      $('abPanel').style.display = 'block';
+      $('abPanel').innerHTML = '<div class="meta-item"><strong>A/B 개입 비교</strong>상단 "What-If 개입 시나리오"에서 비교할 전략을 선택한 뒤 다시 눌러주세요.</div>';
+      return;
+    }
+    var mSeed = baseRes.masterSeed;
+    var baseCmp = PFS.engine.runFastComparison(bundle.raw.latent, lastSpec, mSeed, 20000, { initialState: bundle.raw.initialState, initialMacroIdx: Number($('initMacro').value), useAntithetic: true, prng: $('prngKind').value });
+    var ivCmp = PFS.engine.runFastComparison(bundle.adjusted.latent, lastSpec, mSeed, 20000, { initialState: bundle.adjusted.initialState, initialMacroIdx: Number($('initMacro').value), useAntithetic: true, prng: $('prngKind').value, intervention: iv });
+    function dFmt(a, b) { var d = b - a; return '<span class="' + (d >= 0 ? 'delta-pos' : 'delta-neg') + '">' + PFS.josa.formatSigned(d, 3) + '</span>'; }
+    $('abPanel').style.display = 'block';
+    $('abPanel').innerHTML = '<div class="meta-item"><strong>A/B 동일 시드 개입 비교 (20,000회 CRN): 기본 vs ' + esc(iv.label) + '</strong>'
+      + '<table class="tbl" style="margin-top:6px;"><thead><tr><th>지표</th><th>기본 경로</th><th>개입 경로</th><th>차이 (Δ)</th></tr></thead><tbody>'
+      + '<tr><td>중앙값 P50</td><td>' + baseCmp.quantiles.p50.toFixed(3) + '</td><td>' + ivCmp.quantiles.p50.toFixed(3) + '</td><td>' + dFmt(baseCmp.quantiles.p50, ivCmp.quantiles.p50) + '</td></tr>'
+      + '<tr><td>하방 VaR 95%</td><td>' + baseCmp.riskMetrics.var95.toFixed(3) + '</td><td>' + ivCmp.riskMetrics.var95.toFixed(3) + '</td><td>' + dFmt(baseCmp.riskMetrics.var95, ivCmp.riskMetrics.var95) + '</td></tr>'
+      + '<tr><td>꼬리손실 CVaR 95%</td><td>' + baseCmp.riskMetrics.cvar95.toFixed(3) + '</td><td>' + ivCmp.riskMetrics.cvar95.toFixed(3) + '</td><td>' + dFmt(baseCmp.riskMetrics.cvar95, ivCmp.riskMetrics.cvar95) + '</td></tr>'
+      + '<tr><td>상방 P90</td><td>' + baseCmp.quantiles.p90.toFixed(3) + '</td><td>' + ivCmp.quantiles.p90.toFixed(3) + '</td><td>' + dFmt(baseCmp.quantiles.p90, ivCmp.quantiles.p90) + '</td></tr>'
+      + '<tr><td>평균 최대낙폭 MDD</td><td>' + baseCmp.riskMetrics.avgMaxDrawdown.toFixed(3) + '</td><td>' + ivCmp.riskMetrics.avgMaxDrawdown.toFixed(3) + '</td><td>' + dFmt(baseCmp.riskMetrics.avgMaxDrawdown, ivCmp.riskMetrics.avgMaxDrawdown) + '</td></tr>'
+      + '</tbody></table></div>';
+  }
+
   $('runBtn').addEventListener('click', function () { execute(false); });
+  $('cancelBtn').addEventListener('click', function () { if (cancelFn) { cancelFn(); cancelFn = null; $('cancelBtn').style.display = 'none'; $('barWrap').style.display = 'none'; $('status').textContent = '사용자에 의해 중지됨'; } });
   $('rerunBtn').addEventListener('click', function () { execute(true); });
+  $('abBtn').addEventListener('click', runABCompare);
   $('viewMode').addEventListener('change', render);
+  $('bmBtn').addEventListener('click', function () {
+    if (!lastRes) return;
+    PFS.storage.saveBookmark({
+      name: $('interventionSel').options[$('interventionSel').selectedIndex].text.slice(0, 22) + ' #' + lastRes.worldlineSeed,
+      worldlineSeed: lastRes.worldlineSeed, masterSeed: baseRes.masterSeed,
+      chosenScore: lastRes.chosenScore, plausibilityScore: lastRes.selectionReport ? lastRes.selectionReport.plausibilityScore : null,
+      interventionId: $('interventionSel').value, quantiles: baseRes.quantiles, riskMetrics: baseRes.riskMetrics
+    });
+    renderBookmarks();
+  });
+  $('bmBox').addEventListener('click', function (e) {
+    if (e.target && e.target.dataset && e.target.dataset.delBm) {
+      PFS.storage.deleteBookmark(e.target.dataset.delBm);
+      renderBookmarks();
+    }
+  });
   $('filterRow').addEventListener('click', function (e) {
-    var target = e.target;
-    if (!target || !target.dataset || !target.dataset.axis) return;
-    activeAxis = target.dataset.axis;
-    var pills = this.querySelectorAll('.pill');
-    for (var i = 0; i < pills.length; i++) pills[i].classList.remove('on');
-    target.classList.add('on');
+    if (!e.target || !e.target.dataset || !e.target.dataset.axis) return;
+    activeAxis = e.target.dataset.axis;
+    document.querySelectorAll('#filterRow .pill').forEach(function (el) { el.classList.remove('on'); });
+    e.target.classList.add('on');
     render();
+  });
+  $('scenarioRow').addEventListener('click', function (e) {
+    if (!e.target || !e.target.dataset || !e.target.dataset.sc) return;
+    switchScenario(e.target.dataset.sc, Number(e.target.dataset.seed), Number(e.target.dataset.flip));
+  });
+  $('savePredBtn').addEventListener('click', function () {
+    if (!lastCohort || !lastSpec) return;
+    var ok = PFS.storage.savePredictionSet(lastRunId || ('run_' + Date.now()), lastSpec.endDate.toISOString().slice(0, 10), lastCohort.items);
+    $('status').textContent = ok ? '예측 검증 목록(pfs_predictions_v4)에 저장했습니다.' : '저장에 실패했습니다.';
+    renderBrierPanel();
+  });
+  $('brierBox').addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || !t.dataset || !t.dataset.brierRun) return;
+    PFS.storage.resolvePrediction(t.dataset.brierRun, t.dataset.brierEv, t.dataset.brierVal === 'true');
+    renderBrierPanel();
+  });
+  $('packFileInput').addEventListener('change', function (e) {
+    var file = e.target.files && e.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var parsed = JSON.parse(String(reader.result));
+        var arr = Array.isArray(parsed) ? parsed : (parsed.events || []);
+        var chk = PFS.validator.validatePackSchema(arr);
+        if (!chk.ok) { $('packImportMsg').textContent = '검증 실패: ' + chk.errors[0]; return; }
+        var pName = parsed.name || file.name.replace(/\.json$/i, '');
+        var added = PFS.events.registerPool(pName, arr, { domain: parsed.domain || null, label: parsed.label || pName });
+        PFS.storage.saveCustomPack({ name: pName, label: parsed.label || pName, domain: parsed.domain || null, events: arr });
+        renderPackToggles();
+        $('packImportMsg').textContent = '로드 완료: ' + pName + ' (' + added + '건 추가)';
+      } catch (_) { $('packImportMsg').textContent = 'JSON 파싱 오류'; }
+    };
+    reader.readAsText(file, 'utf-8');
+  });
+  $('backupExpBtn').addEventListener('click', function () {
+    PFS.storage.downloadJSON(PFS.storage.exportBackupJSON(), 'pfs_backup_v4.json');
+  });
+  $('backupImpInput').addEventListener('change', function (e) {
+    var file = e.target.files && e.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var res = PFS.storage.importBackupJSON(String(reader.result), 'merge');
+      $('status').textContent = res.ok ? ('복원 완료 (기록 ' + res.counts.history + ', 예측 ' + res.counts.predictions + ', 북마크 ' + res.counts.bookmarks + ')') : ('복원 실패: ' + res.error);
+      renderBrierPanel(); renderBookmarks();
+    };
+    reader.readAsText(file, 'utf-8');
   });
   $('copyBtn').addEventListener('click', function () {
     if (!lastText) return;
-    PFS.storage.copyText(lastText).then(function (ok) {
-      statusEl.textContent = ok ? '결과를 클립보드에 복사했습니다.' : '복사에 실패했습니다.';
-    });
+    PFS.storage.copyText(lastText).then(function (ok) { $('status').textContent = ok ? '복사 완료' : '복사 실패'; });
   });
-  $('csvBtn').addEventListener('click', function () {
-    if (lastEv) PFS.storage.downloadEventsCSV(lastEv.events, 'future_events_v2.csv');
+  $('csvBtn').addEventListener('click', function () { if (lastEv) PFS.storage.downloadEventsCSV(lastEv.events, 'future_events_v4.csv'); });
+  $('txtBtn').addEventListener('click', function () { if (lastText) PFS.storage.downloadText(lastText, 'future_events_v4.txt'); });
+  $('jsonBtn').addEventListener('click', function () {
+    if (!lastRes || !lastEv) return;
+    PFS.storage.downloadJSON({
+      version: PFS.config.VERSION, profile: lastProfile,
+      simulation: {
+        masterSeed: baseRes.masterSeed, worldlineSeed: lastRes.worldlineSeed, chosenScore: lastRes.chosenScore,
+        rank: baseRes.rank, quantiles: baseRes.quantiles, riskMetrics: baseRes.riskMetrics,
+        macroOccupancyPct: baseRes.macroOccupancyPct, selectionReport: lastRes.selectionReport, mode: baseRes.mode
+      },
+      cohort: lastCohort, events: lastEv
+    }, 'future_log_v4.json');
   });
-  $('txtBtn').addEventListener('click', function () {
-    if (lastText) PFS.storage.downloadText(lastText, 'future_events_v2.txt');
-  });
+
+  initStaticUI();
 })();
 </script>
 </body>

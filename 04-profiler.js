@@ -9,20 +9,37 @@
   var cfg = PFS.config;
   var rng = PFS.rng;
 
-  function clamp01(v) {
-    return v < 0.05 ? 0.05 : (v > 0.95 ? 0.95 : v);
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
   }
 
-  function hasNegationNear(lowerText, matchIndex) {
+  function clamp01(v) {
+    return clamp(v, 0.05, 0.95);
+  }
+
+  function hasNegationNear(lowerText, matchIndex, matchLen) {
+    var len = matchLen || 0;
     var preStart = Math.max(0, matchIndex - 8);
-    var postEnd = Math.min(lowerText.length, matchIndex + 10);
+    var postEnd = Math.min(lowerText.length, matchIndex + Math.max(len, 6) + 10);
     var pre = lowerText.slice(preStart, matchIndex);
     var post = lowerText.slice(matchIndex, postEnd);
 
     for (var i = 0; i < cfg.NEGATION_TOKENS.length; i++) {
       if (pre.indexOf(cfg.NEGATION_TOKENS[i]) !== -1) return true;
     }
-    return /(?:안\s*함|안\s*해|하지\s*않|않고|않음|없음|없다|없어|못함|못해|그만둠|중단함|아님|아니)/.test(post);
+    return /(?:안\s*함|안\s*해|하지\s*않|않고|않음|없음|없다|없어|없는|없는데|못함|못해|그만둠|중단함|아님|아니|키우지\s*않|안\s*키)/.test(post);
+  }
+
+  // Checks ALL occurrences of regex pattern instead of only the first match
+  function hasPositiveMatch(lowerText, regex) {
+    var flags = regex.flags.indexOf('g') === -1 ? (regex.flags + 'g') : regex.flags;
+    var gRe = new RegExp(regex.source, flags);
+    var m;
+    while ((m = gRe.exec(lowerText)) !== null) {
+      if (!hasNegationNear(lowerText, m.index, m[0].length)) return true;
+      if (m[0].length === 0) gRe.lastIndex++;
+    }
+    return false;
   }
 
   function extractAge(text, manualAge) {
@@ -84,47 +101,60 @@
     var inRelationship = false;
     if (typeof mf.inRelationship === 'boolean') {
       inRelationship = mf.inRelationship;
-    } else if (!isTeen && /(연애 중|여자친구|남자친구|애인|교제 중|동거 중|예비신부|예비신랑)/.test(lowerText)) {
-      var relIdx = lowerText.search(/(연애 중|여자친구|남자친구|애인|교제 중)/);
-      inRelationship = relIdx === -1 || !hasNegationNear(lowerText, relIdx);
+    } else if (!isTeen) {
+      inRelationship = hasPositiveMatch(lowerText, /(연애 중|여자친구|남자친구|애인|교제 중|동거 중|예비신부|예비신랑)/);
     }
 
     var isMarried = false;
     if (typeof mf.isMarried === 'boolean') {
       isMarried = mf.isMarried;
-    } else if (age >= 23 && /(기혼|결혼했|남편|아내|배우자|유부)/.test(lowerText)) {
-      var marIdx = lowerText.search(/(기혼|결혼했|남편|아내|배우자)/);
-      isMarried = marIdx === -1 || !hasNegationNear(lowerText, marIdx);
+    } else if (age >= 23) {
+      isMarried = hasPositiveMatch(lowerText, /(기혼|결혼했|남편|아내|배우자|유부)/);
     }
     if (isMarried) inRelationship = true;
 
     var livesAlone = false;
     if (typeof mf.livesAlone === 'boolean') {
       livesAlone = mf.livesAlone;
-    } else if (!isTeen && /(자취|혼자 살|원룸|오피스텔|독립했|1인 가구)/.test(lowerText)) {
-      livesAlone = true;
+    } else if (!isTeen) {
+      livesAlone = hasPositiveMatch(lowerText, /(자취|혼자 살|원룸|오피스텔|독립했|1인 가구)/);
     }
 
     var hasLicense = false;
     if (typeof mf.hasLicense === 'boolean') {
       hasLicense = mf.hasLicense;
-    } else if (age >= 19 && /(운전면허|자차|운전하|차량|승용차|출퇴근 차)/.test(lowerText)) {
-      hasLicense = true;
+    } else if (age >= 19) {
+      hasLicense = hasPositiveMatch(lowerText, /(운전면허|자차|운전하|차량|승용차|출퇴근 차)/);
     }
 
-    var hasCar = Boolean(mf.hasCar) || (age >= 20 && /(자차|내 차|승용차 보유|차 샀|차량 보유)/.test(lowerText));
+    var hasCar = false;
+    if (typeof mf.hasCar === 'boolean') {
+      hasCar = mf.hasCar;
+    } else if (age >= 20) {
+      hasCar = hasPositiveMatch(lowerText, /(자차|내 차|승용차 보유|차 샀|차량 보유)/);
+    }
     if (hasCar) hasLicense = true;
 
     var hasDebt = false;
     if (typeof mf.hasDebt === 'boolean') {
       hasDebt = mf.hasDebt;
-    } else if (/(대출|빚|부채|학자금|할부 상환|마이너스통장)/.test(lowerText)) {
-      var debtIdx = lowerText.search(/(대출|빚|부채|학자금)/);
-      hasDebt = debtIdx === -1 || !hasNegationNear(lowerText, debtIdx);
+    } else {
+      hasDebt = hasPositiveMatch(lowerText, /(대출|빚|부채|학자금|할부 상환|마이너스통장)/);
     }
 
-    var ownsHome = Boolean(mf.ownsHome) || (age >= 25 && /(자가|내 집|집을 샀|아파트 매수|분양 받)/.test(lowerText));
-    var hasPet = Boolean(mf.hasPet) || /(반려견|반려묘|강아지 키|고양이 키)/.test(lowerText);
+    var ownsHome = false;
+    if (typeof mf.ownsHome === 'boolean') {
+      ownsHome = mf.ownsHome;
+    } else if (age >= 25) {
+      ownsHome = hasPositiveMatch(lowerText, /(자가|내 집|집을 샀|아파트 매수|분양 받)/);
+    }
+
+    var hasPet = false;
+    if (typeof mf.hasPet === 'boolean') {
+      hasPet = mf.hasPet;
+    } else {
+      hasPet = hasPositiveMatch(lowerText, /(반려견|반려묘|강아지 키|고양이 키|강아지를 키|고양이를 키)/);
+    }
 
     return {
       isTeen: isTeen,
@@ -148,8 +178,13 @@
       var entry = cfg.VERIFIED_TOPIC_LEXICON[i];
       for (var m = 0; m < entry.match.length; m++) {
         var tok = entry.match[m];
-        var idx = lowerText.indexOf(tok);
-        if (idx !== -1 && !hasNegationNear(lowerText, idx)) {
+        var idx = 0;
+        var matched = false;
+        while ((idx = lowerText.indexOf(tok, idx)) !== -1) {
+          if (!hasNegationNear(lowerText, idx, tok.length)) { matched = true; break; }
+          idx += tok.length;
+        }
+        if (matched) {
           out.push(entry.label);
           break;
         }
@@ -165,10 +200,13 @@
       var score = 0;
       for (var k = 0; k < rule.keywords.length; k++) {
         var kw = rule.keywords[k];
-        var idx = lowerText.indexOf(kw);
-        if (idx !== -1 && !hasNegationNear(lowerText, idx)) {
-          score += kw.length >= 3 ? 1.5 : 1.0;
+        var idx = 0;
+        var foundPos = false;
+        while ((idx = lowerText.indexOf(kw, idx)) !== -1) {
+          if (!hasNegationNear(lowerText, idx, kw.length)) { foundPos = true; break; }
+          idx += kw.length;
         }
+        if (foundPos) score += kw.length >= 3 ? 1.5 : 1.0;
       }
       if (score > 0) scored.push({ key: rule.key, label: rule.label, score: score });
     }
@@ -176,36 +214,141 @@
     return scored.slice(0, 3);
   }
 
-  function scoreLatent(lowerText, seedHash) {
+  function sanitizeMetrics(rawMetrics) {
+    var m = rawMetrics || {};
+    function numOrNull(v, lo, hi) {
+      if (v === undefined || v === null || String(v).trim() === '') return null;
+      var n = Number(v);
+      if (!Number.isFinite(n)) return null;
+      return clamp(n, lo, hi);
+    }
+    return {
+      savingsMonths: numOrNull(m.savingsMonths, 0, 60),
+      debtRatioPct: numOrNull(m.debtRatioPct, 0, 100),
+      exercisePerWeek: numOrNull(m.exercisePerWeek, 0, 7),
+      prepIntensity: numOrNull(m.prepIntensity, 0, 100),
+      satisfaction: numOrNull(m.satisfaction, 0, 100)
+    };
+  }
+
+  // Derive modest initial SDE state offset from quantitative metrics & flags
+  function computeInitialState(metrics, flags) {
+    var st = [0, 0, 0, 0]; // [work, finance, relation, health]
+    if (metrics) {
+      if (metrics.prepIntensity !== null) {
+        st[0] += ((metrics.prepIntensity - 50) / 50) * 0.22;
+      }
+      if (metrics.savingsMonths !== null) {
+        st[1] += ((Math.min(24, metrics.savingsMonths) - 6) / 18) * 0.30;
+      }
+      if (metrics.debtRatioPct !== null) {
+        st[1] -= (metrics.debtRatioPct / 100) * 0.35;
+      }
+      if (metrics.satisfaction !== null) {
+        st[2] += ((metrics.satisfaction - 50) / 50) * 0.16;
+        st[0] += ((metrics.satisfaction - 50) / 50) * 0.08;
+      }
+      if (metrics.exercisePerWeek !== null) {
+        st[3] += ((metrics.exercisePerWeek - 2) / 5) * 0.28;
+      }
+    }
+    if (flags) {
+      if (flags.hasDebt && (!metrics || metrics.debtRatioPct === null)) st[1] -= 0.12;
+      if (flags.ownsHome) st[1] += 0.12;
+      if (flags.isMarried) st[2] += 0.10;
+      else if (flags.inRelationship) st[2] += 0.06;
+    }
+    for (var i = 0; i < 4; i++) st[i] = Number(clamp(st[i], -0.75, 0.75).toFixed(4));
+    return st;
+  }
+
+  function scoreLatent(lowerText, metrics) {
     var latent = {};
-    var ruleHashRng = rng.mulberry32(seedHash ^ 0x51f15e1d);
     for (var i = 0; i < cfg.LATENT_RULES.length; i++) {
       var rule = cfg.LATENT_RULES[i];
-      var value = 0.50 + (ruleHashRng() - 0.5) * 0.14;
+      var value = 0.50;
       for (var p = 0; p < rule.pos.length; p++) {
         var pidx = lowerText.indexOf(rule.pos[p]);
-        if (pidx !== -1) value += hasNegationNear(lowerText, pidx) ? -0.07 : 0.085;
+        if (pidx !== -1) value += hasNegationNear(lowerText, pidx, rule.pos[p].length) ? -0.07 : 0.085;
       }
       for (var n = 0; n < rule.neg.length; n++) {
         var nidx = lowerText.indexOf(rule.neg[n]);
-        if (nidx !== -1) value += hasNegationNear(lowerText, nidx) ? 0.05 : -0.085;
+        if (nidx !== -1) value += hasNegationNear(lowerText, nidx, rule.neg[n].length) ? 0.05 : -0.085;
       }
-      latent[rule.axis] = Number(clamp01(value).toFixed(4));
+      latent[rule.axis] = value;
+    }
+
+    if (metrics) {
+      if (metrics.savingsMonths !== null) {
+        var savNorm = Math.min(1, metrics.savingsMonths / 24);
+        latent.slack = latent.slack * 0.60 + (0.20 + savNorm * 0.70) * 0.40;
+        latent.inertia += (savNorm - 0.35) * 0.14;
+      }
+      if (metrics.debtRatioPct !== null) {
+        var debtNorm = metrics.debtRatioPct / 100;
+        latent.slack -= debtNorm * 0.32;
+        latent.sensitivity += debtNorm * 0.22;
+      }
+      if (metrics.exercisePerWeek !== null) {
+        var exNorm = metrics.exercisePerWeek / 7;
+        latent.slack += (exNorm - 0.30) * 0.20;
+        latent.momentum += (exNorm - 0.30) * 0.12;
+        latent.sensitivity -= (exNorm - 0.30) * 0.10;
+      }
+      if (metrics.prepIntensity !== null) {
+        var prepNorm = metrics.prepIntensity / 100;
+        latent.momentum = latent.momentum * 0.55 + (0.25 + prepNorm * 0.65) * 0.45;
+        latent.volatility += (prepNorm - 0.40) * 0.18;
+        latent.entropyHint += (prepNorm - 0.40) * 0.15;
+      }
+      if (metrics.satisfaction !== null) {
+        var satNorm = metrics.satisfaction / 100;
+        latent.inertia += (satNorm - 0.50) * 0.24;
+        latent.volatility -= (satNorm - 0.50) * 0.20;
+        latent.sensitivity -= (satNorm - 0.50) * 0.16;
+      }
+    }
+
+    for (var k in latent) {
+      if (Object.prototype.hasOwnProperty.call(latent, k)) {
+        latent[k] = Number(clamp01(latent[k]).toFixed(4));
+      }
     }
     return latent;
   }
 
+  function applyInterventionToProfile(profile, intervention) {
+    if (!profile || !intervention) return profile;
+    var nextLat = Object.assign({}, profile.latent);
+    var nextInit = (profile.initialState || [0, 0, 0, 0]).slice();
+    if (intervention.latentDelta) {
+      for (var k in intervention.latentDelta) {
+        if (Object.prototype.hasOwnProperty.call(nextLat, k)) {
+          nextLat[k] = Number(clamp01(nextLat[k] + Number(intervention.latentDelta[k] || 0)).toFixed(4));
+        }
+      }
+    }
+    if (Array.isArray(intervention.initialStateDelta)) {
+      for (var i = 0; i < 4; i++) {
+        nextInit[i] = Number(clamp(nextInit[i] + Number(intervention.initialStateDelta[i] || 0), -1.0, 1.0).toFixed(4));
+      }
+    }
+    return Object.assign({}, profile, { latent: nextLat, initialState: nextInit });
+  }
+
   function analyze(rawText, options) {
     var text = String(rawText || '').trim();
+    var normalized = text.replace(/\s+/g, ' ').trim();
     var opts = options || {};
-    var lower = text.toLowerCase();
-    var profileSeed = rng.hashString(text || 'anonymous-profile');
-    var age = extractAge(text, opts.age);
+    var lower = normalized.toLowerCase();
+    var profileSeed = rng.hashString(normalized || 'anonymous-profile');
+    var age = extractAge(normalized, opts.age);
     var stage = detectStage(lower, age, opts.stage);
     var initialFlags = inferInitialFlags(lower, stage, age, opts.flags);
     var domains = detectDomains(lower);
     var verifiedTopics = detectVerifiedTopics(lower);
-    var latent = scoreLatent(lower, profileSeed);
+    var metrics = sanitizeMetrics(opts.metrics);
+    var latent = scoreLatent(lower, metrics);
 
     if (opts.latentOverrides && typeof opts.latentOverrides === 'object') {
       for (var k in opts.latentOverrides) {
@@ -216,8 +359,12 @@
       }
     }
 
+    var initialState = Array.isArray(opts.initialState) && opts.initialState.length === 4
+      ? opts.initialState.map(function (x) { return Number(clamp(Number(x) || 0, -1.5, 1.5).toFixed(4)); })
+      : computeInitialState(metrics, initialFlags);
+
     return {
-      rawLength: text.length,
+      rawLength: normalized.length,
       profileSeed: profileSeed,
       age: age,
       stage: stage,
@@ -225,7 +372,9 @@
       domains: domains,
       domainKeys: domains.map(function (d) { return d.key; }),
       verifiedTopics: verifiedTopics,
-      latent: latent
+      metrics: metrics,
+      latent: latent,
+      initialState: initialState
     };
   }
 
@@ -236,6 +385,10 @@
     inferInitialFlags: inferInitialFlags,
     detectVerifiedTopics: detectVerifiedTopics,
     detectDomains: detectDomains,
-    hasNegationNear: hasNegationNear
+    sanitizeMetrics: sanitizeMetrics,
+    computeInitialState: computeInitialState,
+    applyInterventionToProfile: applyInterventionToProfile,
+    hasNegationNear: hasNegationNear,
+    hasPositiveMatch: hasPositiveMatch
   });
 })(typeof window !== 'undefined' ? window : globalThis);

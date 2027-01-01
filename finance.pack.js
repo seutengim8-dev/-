@@ -1,0 +1,17 @@
+(function (root) {
+  'use strict';
+  var PFS = root.PFS = root.PFS || {};
+  if (!PFS.events) return;
+  PFS.events.registerPool('finance', [
+    { id: 'fin_etf_dividend_milestone', label: '배당·이자 월 30만 원 돌파', axis: 'finance', tone: 'pos', severity: 2, stages: ['worker', 'business'], minAge: 23, maxAge: 75, domains: ['finance'], tag: 'div_mile', annualProb: 0.11, allowedMonths: [3, 6, 9, 12], once: true, text: '배당 ETF와 예금 이자 합산 월평균 현금흐름이 처음으로 30만 원을 넘어섰다.' },
+    { id: 'fin_rebalance_win', label: '정기 리밸런싱 수익 확정', axis: 'finance', tone: 'pos', severity: 2, stages: ['worker', 'business'], minAge: 22, maxAge: 75, domains: ['finance'], tag: 'rebal', annualProb: 0.16, allowedMonths: [1, 6, 12], cooldownPeriods: 2, text: '과열된 자산 비중을 줄이고 저평가 지수로 리밸런싱해 포트폴리오 변동성을 낮췄다.' },
+    { id: 'fin_irp_tax_refund', label: '연금저축·IRP 세액공제 환급', axis: 'finance', tone: 'pos', severity: 1, stages: ['worker', 'business'], minAge: 22, maxAge: 65, domains: ['finance'], tag: 'irp_tax', annualProb: 0.35, allowedMonths: [2, 3, 5], cooldownPeriods: 1, text: '연금저축과 IRP 납입 한도를 채워 연말정산에서 약 115만 원의 세액공제를 돌려받았다.' },
+    { id: 'fin_rate_hike_burden', label: '대출 금리 갱신 이자 증가', axis: 'finance', tone: 'neg', severity: 2, stages: ['worker', 'business'], minAge: 24, maxAge: 70, domains: ['finance'], tag: 'rate_up', annualProb: 0.22, allowedMonths: [1, 4, 7, 10], cooldownPeriods: 2, requires: { hasDebt: true }, text: '변동금리 주기 도래로 월 대출 이자가 18만 원 늘어 고정비 구조를 다시 점검했다.' },
+    { id: 'fin_crypto_drawdown', label: '고위험 자산 급락 손실', axis: 'finance', tone: 'neg', severity: 3, stages: ['worker', 'business', 'student'], minAge: 20, maxAge: 60, domains: ['finance'], tag: 'high_loss', annualProb: 0.09, allowedMonths: null, cooldownPeriods: 2, text: '단기 변동성 자산이 급락해 평가 손실이 25%를 넘어서자 손절 기준을 명문화했다.' },
+    { id: 'fin_insurance_remodel', label: '중복 보험 리모델링 절감', axis: 'finance', tone: 'pos', severity: 1, stages: ['worker', 'business'], minAge: 25, maxAge: 70, domains: ['finance'], tag: 'ins_opt', annualProb: 0.14, allowedMonths: null, once: true, text: '보장 내역이 겹치는 실손·특약을 정리해 월간 고정 보험료 지출을 9만 원 줄였다.' },
+    { id: 'fin_scam_phishing_loss', label: '결제 사기·피싱 소액 피해', axis: 'finance', tone: 'neg', severity: 2, stages: ['worker', 'business', 'student', 'jobseek'], minAge: 19, maxAge: 80, domains: ['finance'], tag: 'phish', annualProb: 0.04, allowedMonths: null, once: true, text: '사칭 문자 링크를 잘못 눌러 소액 결제 피해가 발생해 지급정지와 보안 재설정을 마쳤다.' },
+    { id: 'fin_housing_sub_win', label: '주택청약 가점 구간 진입', axis: 'finance', tone: 'pos', severity: 2, stages: ['worker', 'business'], minAge: 26, maxAge: 60, domains: ['finance'], tag: 'sub_win', annualProb: 0.07, allowedMonths: [3, 6, 9, 11], once: true, forbids: { ownsHome: true }, text: '무주택 기간과 납입 횟수가 누적돼 수도권 공공분양 청약 접수 가능 점수대에 도달했다.' },
+    { id: 'fin_emergency_goal', label: '비상금 목표액 100% 달성', axis: 'finance', tone: 'pos', severity: 2, stages: ['worker', 'business', 'jobseek'], minAge: 21, maxAge: 70, domains: ['finance'], tag: 'emg_done', annualProb: 0.16, allowedMonths: null, once: true, text: 'CMA 계좌에 6개월 치 필수 생활비 비상금을 채워 현금 유동성 목표를 완수했다.' },
+    { id: 'fin_unexpected_repair', label: '자동차·가전 급작스런 수리비', axis: 'finance', tone: 'neg', severity: 1, stages: ['worker', 'business'], minAge: 23, maxAge: 75, domains: ['finance'], tag: 'repair', annualProb: 0.2, allowedMonths: [7, 8, 12], cooldownPeriods: 2, text: '에어컨 압축기와 주요 생활 가전 고장이 겹치며 예상 밖 수리비 140만 원이 나갔다.' }
+  ], { domain: 'finance', label: '재정·투자 확장팩' });
+})(typeof window !== 'undefined' ? window : globalThis);

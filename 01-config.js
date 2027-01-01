@@ -4,10 +4,10 @@
   var PFS = root.PFS = root.PFS || {};
 
   var AXES = [
-    { id: 'work', label: '일·학업', index: 0 },
-    { id: 'finance', label: '재정', index: 1 },
-    { id: 'relation', label: '관계', index: 2 },
-    { id: 'health', label: '건강·생활', index: 3 }
+    { id: 'work', label: '일·학업', index: 0, weight: 0.30 },
+    { id: 'finance', label: '재정', index: 1, weight: 0.30 },
+    { id: 'relation', label: '관계', index: 2, weight: 0.18 },
+    { id: 'health', label: '건강·생활', index: 3, weight: 0.22 }
   ];
 
   var STAGES = [
@@ -18,14 +18,306 @@
     { id: 'business', label: '프리랜서·사업가' }
   ];
 
+  var SELECTION_MODES = [
+    { id: 'most_realistic', label: '가장 현실적인 대표 1개 (최빈·중심 궤적)' },
+    { id: 'median', label: '중앙값 P50 대표 경로' },
+    { id: 'p90', label: '상방 P90 대표 경로 (상위 10%)' },
+    { id: 'p10', label: '하방 P10 대표 경로 (하위 10%)' },
+    { id: 'random', label: '무작위 1개 (기존 방식)' }
+  ];
+
+  // Canonical 4x4 target correlation matrix for [work, finance, relation, health]
+  var CORR_MATRIX = [
+    [1.00, 0.48, 0.12, -0.10],
+    [0.48, 1.00, 0.22, 0.18],
+    [0.12, 0.22, 1.00, 0.24],
+    [-0.10, 0.18, 0.24, 1.00]
+  ];
+
+  function decomposeCholesky(matrix) {
+    if (!Array.isArray(matrix) || !matrix.length) return { ok: false, error: '행렬이 비어 있습니다.', L: null };
+    var n = matrix.length;
+    var L = [];
+    for (var i = 0; i < n; i++) {
+      if (!Array.isArray(matrix[i]) || matrix[i].length !== n) {
+        return { ok: false, error: '정사각 행렬이 아닙니다.', L: null };
+      }
+      L.push(new Array(n).fill(0));
+    }
+    for (var r = 0; r < n; r++) {
+      for (var c = 0; c <= r; c++) {
+        var symDiff = Math.abs(Number(matrix[r][c]) - Number(matrix[c][r]));
+        if (symDiff > 1e-6) {
+          return { ok: false, error: '대칭성 위반 (' + r + ',' + c + ')', L: null };
+        }
+        var sum = 0;
+        for (var k = 0; k < c; k++) sum += L[r][k] * L[c][k];
+        if (r === c) {
+          var diag = Number(matrix[r][r]) - sum;
+          if (!Number.isFinite(diag) || diag <= 1e-9) {
+            return { ok: false, error: '양의 정부호(PD) 위반: 대각 성분 ' + r + ' (' + diag.toFixed(6) + ')', L: null };
+          }
+          L[r][c] = Math.sqrt(diag);
+        } else {
+          L[r][c] = (Number(matrix[r][c]) - sum) / L[c][c];
+        }
+      }
+    }
+    return { ok: true, error: null, L: L };
+  }
+
+  function roundMatrix(mat, digits) {
+    var f = Math.pow(10, digits || 8);
+    return mat.map(function (row) {
+      return row.map(function (v) { return Math.round(v * f) / f; });
+    });
+  }
+
+  function validateTransitionMatrix(mat) {
+    if (!Array.isArray(mat) || mat.length < 2) return { ok: false, error: '전이행렬 차원 오류' };
+    var n = mat.length;
+    for (var i = 0; i < n; i++) {
+      if (!Array.isArray(mat[i]) || mat[i].length !== n) return { ok: false, error: '정사각 행렬이 아닙니다.' };
+      var s = 0;
+      for (var j = 0; j < n; j++) {
+        var v = Number(mat[i][j]);
+        if (!Number.isFinite(v) || v < 0 || v > 1) return { ok: false, error: '원소 범위 오류 (' + i + ',' + j + ')' };
+        s += v;
+      }
+      if (Math.abs(s - 1.0) > 1e-3) return { ok: false, error: i + '행 합계 오류: ' + s.toFixed(4) };
+    }
+    return { ok: true, error: null };
+  }
+
+  // Exact CTMC matrix exponential via uniformization: exp(Q * dt)
+  // Guaranteed non-negative probabilities and exact row sum = 1.0
+  function matrixExpUniformized(Q, dt) {
+    var n = Q.length;
+    var t = Math.max(0, Number(dt) || 0);
+    var res = [];
+    var i, j, k;
+    for (i = 0; i < n; i++) {
+      res.push(new Array(n).fill(0));
+      res[i][i] = 1.0;
+    }
+    if (t === 0) return res;
+
+    var lambda = 0;
+    for (i = 0; i < n; i++) {
+      var rate = -Number(Q[i][i]);
+      if (rate > lambda) lambda = rate;
+    }
+    if (lambda <= 1e-12) return res;
+
+    // P_unif = I + Q / lambda (stochastic matrix)
+    var Pu = [];
+    for (i = 0; i < n; i++) {
+      Pu.push(new Array(n).fill(0));
+      for (j = 0; j < n; j++) {
+        Pu[i][j] = (i === j ? 1.0 : 0.0) + Number(Q[i][j]) / lambda;
+        if (Pu[i][j] < 0) Pu[i][j] = 0;
+      }
+      var rSum = 0;
+      for (j = 0; j < n; j++) rSum += Pu[i][j];
+      if (rSum > 0) for (j = 0; j < n; j++) Pu[i][j] /= rSum;
+    }
+
+    var alpha = lambda * t;
+    // Truncate Poisson tail strictly below 1e-12
+    var maxK = Math.max(20, Math.min(200, Math.ceil(alpha + 8 * Math.sqrt(Math.max(1, alpha)) + 16)));
+    var w = Math.exp(-alpha);
+    var out = [];
+    var power = [];
+    for (i = 0; i < n; i++) {
+      out.push(new Array(n).fill(0));
+      power.push(new Array(n).fill(0));
+      power[i][i] = 1.0;
+      out[i][i] = w;
+    }
+    var weightSum = w;
+    for (k = 1; k <= maxK; k++) {
+      w = w * alpha / k;
+      var nextPow = [];
+      for (i = 0; i < n; i++) {
+        nextPow.push(new Array(n).fill(0));
+        for (j = 0; j < n; j++) {
+          var acc = 0;
+          for (var m = 0; m < n; m++) acc += power[i][m] * Pu[m][j];
+          nextPow[i][j] = acc;
+          out[i][j] += w * acc;
+        }
+      }
+      power = nextPow;
+      weightSum += w;
+      if (1.0 - weightSum < 1e-12 && k > alpha + 4) break;
+    }
+
+    // Normalize rows to exact 1.0
+    for (i = 0; i < n; i++) {
+      var s = 0;
+      for (j = 0; j < n; j++) {
+        if (out[i][j] < 0) out[i][j] = 0;
+        s += out[i][j];
+      }
+      if (s > 0) for (j = 0; j < n; j++) out[i][j] /= s;
+    }
+    return out;
+  }
+
+  // Approximate generator Q from annual transition matrix P using series log(I + A) or eigen/fallback
+  function estimateGeneratorFromAnnual(P) {
+    var n = P.length;
+    var Q = [];
+    var i, j, k;
+    // Direct inverse-scaling for 3x3 mildly diagonally dominant matrix via log(P) = log(I + (P - I))
+    // Use Padé-like Halley or repeated square root if needed: P^(1/m) -> m * (P^(1/m) - I)
+    // Repeated Denman-Beavers / Newton sqrt for m = 8 steps is fast and accurate for stochastic matrices
+    var A = P.map(function (row) { return row.slice(); });
+    // Compute 3 matrix square roots via fixed-point iteration X_{t+1} = 0.5*(X_t + M*X_t^-1) — or simpler Taylor on (A-I) after 4 sqrts
+    function matMul(X, Y) {
+      var Z = [];
+      for (var r = 0; r < n; r++) {
+        Z.push(new Array(n).fill(0));
+        for (var c = 0; c < n; c++) {
+          var acc = 0;
+          for (var m = 0; m < n; m++) acc += X[r][m] * Y[m][c];
+          Z[r][c] = acc;
+        }
+      }
+      return Z;
+    }
+    function matInv3(M) {
+      var a = M[0][0], b = M[0][1], c = M[0][2];
+      var d = M[1][0], e = M[1][1], f = M[1][2];
+      var g = M[2][0], h = M[2][1], ii = M[2][2];
+      var A00 = e * ii - f * h, A01 = -(d * ii - f * g), A02 = d * h - e * g;
+      var A10 = -(b * ii - c * h), A11 = a * ii - c * g, A12 = -(a * h - b * g);
+      var A20 = b * f - c * e, A21 = -(a * f - c * d), A22 = a * e - b * d;
+      var det = a * A00 + b * A01 + c * A02;
+      if (Math.abs(det) < 1e-12) return null;
+      return [
+        [A00 / det, A10 / det, A20 / det],
+        [A01 / det, A11 / det, A21 / det],
+        [A02 / det, A12 / det, A22 / det]
+      ];
+    }
+    var usedSqrts = 0;
+    if (n === 3) {
+      var okSqrt = true;
+      for (var s = 0; s < 3 && okSqrt; s++) {
+        var X = A.map(function (r) { return r.slice(); });
+        for (var it = 0; it < 20; it++) {
+          var invX = matInv3(X);
+          if (!invX) { okSqrt = false; break; }
+          var AXinv = matMul(A, invX);
+          var maxD = 0;
+          for (i = 0; i < n; i++) {
+            for (j = 0; j < n; j++) {
+              var nxt = 0.5 * (X[i][j] + AXinv[i][j]);
+              maxD = Math.max(maxD, Math.abs(nxt - X[i][j]));
+              X[i][j] = nxt;
+            }
+          }
+          if (maxD < 1e-11) break;
+        }
+        if (okSqrt) { A = X; usedSqrts++; }
+      }
+    }
+    // log(A) = sum_{k=1}^{16} (-1)^{k-1}/k * (A - I)^k
+    var B = [];
+    var term = [];
+    for (i = 0; i < n; i++) {
+      B.push(new Array(n).fill(0));
+      term.push(new Array(n).fill(0));
+      Q.push(new Array(n).fill(0));
+      for (j = 0; j < n; j++) {
+        B[i][j] = A[i][j] - (i === j ? 1.0 : 0.0);
+        term[i][j] = B[i][j];
+      }
+    }
+    var scale = Math.pow(2, usedSqrts);
+    for (k = 1; k <= 16; k++) {
+      var coef = ((k % 2 === 1) ? 1.0 : -1.0) / k;
+      for (i = 0; i < n; i++) {
+        for (j = 0; j < n; j++) Q[i][j] += coef * term[i][j];
+      }
+      term = matMul(term, B);
+    }
+    var hadNegativeOffDiag = false;
+    for (i = 0; i < n; i++) {
+      for (j = 0; j < n; j++) {
+        Q[i][j] *= scale;
+        if (i !== j && Q[i][j] < -1e-9) { hadNegativeOffDiag = true; Q[i][j] = 0; }
+        else if (i !== j && Q[i][j] < 0) Q[i][j] = 0;
+      }
+      var offSum = 0;
+      for (j = 0; j < n; j++) if (i !== j) offSum += Q[i][j];
+      Q[i][i] = -offSum;
+    }
+    return { Q: roundMatrix(Q, 6), validGenerator: !hadNegativeOffDiag };
+  }
+
+  function computeStationaryDist(P) {
+    var n = P.length;
+    var pi = new Array(n).fill(1 / n);
+    for (var it = 0; it < 200; it++) {
+      var nxt = new Array(n).fill(0);
+      for (var i = 0; i < n; i++) {
+        for (var j = 0; j < n; j++) nxt[j] += pi[i] * P[i][j];
+      }
+      var diff = 0;
+      for (var k = 0; k < n; k++) {
+        diff = Math.max(diff, Math.abs(nxt[k] - pi[k]));
+        pi[k] = nxt[k];
+      }
+      if (diff < 1e-12) break;
+    }
+    return pi;
+  }
+
+  var cholRes = decomposeCholesky(CORR_MATRIX);
+  var CORR_CHOLESKY = cholRes.ok ? roundMatrix(cholRes.L, 8) : [
+    [1.00000000, 0.00000000, 0.00000000, 0.00000000],
+    [0.48000000, 0.87726849, 0.00000000, 0.00000000],
+    [0.12000000, 0.18512007, 0.97536176, 0.00000000],
+    [-0.10000000, 0.25989763, 0.20903806, 0.93742003]
+  ];
+
+  // Macro Markov chain: 0=호황(boom), 1=보합(normal), 2=둔화(slowdown)
+  var MACRO_REGIMES = [
+    { id: 'boom', label: '경기 확장', driftWork: 0.055, driftFin: 0.065, volMul: 0.95, negShockMul: 0.80, posShockMul: 1.25 },
+    { id: 'normal', label: '평년 보합', driftWork: 0.000, driftFin: 0.000, volMul: 1.00, negShockMul: 1.00, posShockMul: 1.00 },
+    { id: 'slowdown', label: '경기 둔화', driftWork: -0.060, driftFin: -0.070, volMul: 1.18, negShockMul: 1.35, posShockMul: 0.78 }
+  ];
+
+  var MACRO_TRANSITION = [
+    [0.52, 0.38, 0.10],
+    [0.20, 0.60, 0.20],
+    [0.12, 0.42, 0.46]
+  ];
+
+  // Exact CTMC generator Q verified against scipy.linalg.logm(MACRO_TRANSITION)
+  // expm(Q * 1.0) reproduces MACRO_TRANSITION to < 1e-6 (1.67e-16 unrounded)
+  var MACRO_GENERATOR_Q = [
+    [-0.803137, 0.737365, 0.065772],
+    [0.383316, -0.806916, 0.423600],
+    [0.097054, 0.880496, -0.977550]
+  ];
+
   var DEFAULT_SIM = {
     totalRuns: 1000000,
     chunkSize: 40000,
-    stepsPerYear: 12,
-    substepsPerPeriod: 4,
+    substepsPerYear: 12,
+    substepsPerMonth: 4,
+    substepsPerWeek: 1,
     histBins: 40,
     maxWorkers: 4,
-    minRunsPerWorker: 100000
+    minRunsPerWorker: 100000,
+    candidateLimit: 1200,
+    cohortRuns: 4000,
+    selectionMode: 'most_realistic',
+    prng: 'mulberry32',
+    useAntithetic: false
   };
 
   var RESOLUTION_RULES = {
@@ -106,9 +398,15 @@
   ];
 
   PFS.config = Object.freeze({
-    VERSION: '2.0.0',
+    VERSION: '4.0.0',
     AXES: AXES,
     STAGES: STAGES,
+    SELECTION_MODES: SELECTION_MODES,
+    CORR_MATRIX: CORR_MATRIX,
+    CORR_CHOLESKY: CORR_CHOLESKY,
+    MACRO_REGIMES: MACRO_REGIMES,
+    MACRO_TRANSITION: MACRO_TRANSITION,
+    MACRO_GENERATOR_Q: MACRO_GENERATOR_Q,
     DEFAULT_SIM: DEFAULT_SIM,
     RESOLUTION_RULES: RESOLUTION_RULES,
     BANNED_POETIC_WORDS: BANNED_POETIC_WORDS,
@@ -119,6 +417,11 @@
     NEGATION_TOKENS: NEGATION_TOKENS,
     VERIFIED_TOPIC_LEXICON: VERIFIED_TOPIC_LEXICON,
     DOMAIN_RULES: DOMAIN_RULES,
-    LATENT_RULES: LATENT_RULES
+    LATENT_RULES: LATENT_RULES,
+    decomposeCholesky: decomposeCholesky,
+    validateTransitionMatrix: validateTransitionMatrix,
+    matrixExpUniformized: matrixExpUniformized,
+    estimateGeneratorFromAnnual: estimateGeneratorFromAnnual,
+    computeStationaryDist: computeStationaryDist
   });
 })(typeof window !== 'undefined' ? window : globalThis);

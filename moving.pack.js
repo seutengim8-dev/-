@@ -1,0 +1,17 @@
+(function (root) {
+  'use strict';
+  var PFS = root.PFS = root.PFS || {};
+  if (!PFS.events) return;
+  PFS.events.registerPool('moving', [
+    { id: 'mov_overseas_visa', label: '해외 체류·워홀 비자 승인', axis: 'work', tone: 'pos', severity: 3, stages: ['student', 'jobseek', 'worker', 'business'], minAge: 20, maxAge: 42, domains: ['moving'], tag: 'visa_ok', annualProb: 0.05, allowedMonths: [1, 3, 7, 9], once: true, text: '수개월간 서류를 준비한 해외 체류 비자가 최종 승인돼 출국 항공권과 초기 숙소를 확정했다.' },
+    { id: 'mov_overseas_settle', label: '해외 거주지 정착 완료', axis: 'health', tone: 'pos', severity: 3, stages: ['student', 'jobseek', 'worker', 'business'], minAge: 20, maxAge: 45, domains: ['moving'], tag: 'abroad_ok', annualProb: 0.03, allowedMonths: [3, 4, 8, 9], once: true, text: '현지 계좌 개설과 통신·주거 계약을 마무리하고 해외 도시 생활 루틴을 안정시켰다.' },
+    { id: 'mov_regional_shift', label: '지방·수도권 외곽 이주', axis: 'health', tone: 'neu', severity: 3, stages: ['worker', 'business'], minAge: 25, maxAge: 65, domains: ['moving'], tag: 'reg_move', annualProb: 0.06, allowedMonths: [2, 3, 8, 9], once: true, text: '주거비 부담과 쾌적한 환경을 고려해 근무 형태를 조정하고 외곽 신도시로 거처를 옮겼다.' },
+    { id: 'mov_neighbor_noise', label: '층간소음 갈등 발생', axis: 'health', tone: 'neg', severity: 2, stages: ['worker', 'business', 'student', 'jobseek'], minAge: 20, maxAge: 75, domains: ['moving'], tag: 'noise', annualProb: 0.16, allowedMonths: null, cooldownPeriods: 2, text: '위층 심야 소음이 반복돼 관리사무소 중재 요청과 소음 측정 기록을 시작했다.' },
+    { id: 'mov_deposit_return_delay', label: '전세보증금 반환 지연', axis: 'finance', tone: 'neg', severity: 3, stages: ['worker', 'business'], minAge: 23, maxAge: 65, domains: ['moving'], tag: 'dep_delay', annualProb: 0.06, allowedMonths: null, once: true, requires: { livesAlone: true }, forbids: { ownsHome: true }, text: '계약 만료 시점에 보증금 반환이 늦어져 내용증명 발송과 임차권등기명령 절차를 준비했다.' },
+    { id: 'mov_interior_remodel', label: '주거 공간 부분 인테리어', axis: 'finance', tone: 'neu', severity: 2, stages: ['worker', 'business'], minAge: 25, maxAge: 70, domains: ['moving'], tag: 'remodel', annualProb: 0.11, allowedMonths: [4, 5, 9, 10], cooldownPeriods: 4, text: '단열 샷시 교체와 도배·조명 공사를 마쳐 냉난방 효율과 거주 만족도를 높였다.' },
+    { id: 'mov_commute_shorten', label: '직주근접 이동 통근 단축', axis: 'health', tone: 'pos', severity: 2, stages: ['worker'], minAge: 22, maxAge: 60, domains: ['moving'], tag: 'short_com', annualProb: 0.13, allowedMonths: [2, 3, 8, 9], cooldownPeriods: 3, text: '회사 근처 역세권으로 이사하면서 왕복 통근 시간을 하루 80분 이상 절약했다.' },
+    { id: 'mov_leak_dispute', label: '주거 누수·곰팡이 수선', axis: 'health', tone: 'neg', severity: 2, stages: ['worker', 'business', 'student'], minAge: 20, maxAge: 75, domains: ['moving'], tag: 'leak', annualProb: 0.11, allowedMonths: [6, 7, 8], cooldownPeriods: 3, text: '장마철 베란다 벽면 누수가 발생해 임대인·관리실과 방수 보수 일정을 협의했다.' },
+    { id: 'mov_biz_trip_long', label: '해외·장기 출장 파견', axis: 'work', tone: 'neu', severity: 2, stages: ['worker', 'business'], minAge: 23, maxAge: 60, domains: ['moving'], tag: 'trip_long', annualProb: 0.12, allowedMonths: [3, 5, 9, 10], cooldownPeriods: 2, text: '프로젝트 현지 대응을 위해 3주간 장기 출장을 다녀오며 글로벌 팀 협업 경험을 쌓았다.' },
+    { id: 'mov_smart_home', label: '가전·홈오피스 환경 업그레이드', axis: 'finance', tone: 'pos', severity: 1, stages: ['worker', 'business'], minAge: 23, maxAge: 70, domains: ['moving'], tag: 'sm_home', annualProb: 0.17, allowedMonths: [1, 11, 12], cooldownPeriods: 3, text: '식기세척기와 건조기, 공기청정기를 도입해 가사 노동 시간을 주당 4시간 줄였다.' }
+  ], { domain: 'moving', label: '주거·이동 확장팩' });
+})(typeof window !== 'undefined' ? window : globalThis);

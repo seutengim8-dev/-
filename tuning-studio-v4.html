@@ -1,0 +1,2362 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PFS v4 상관행렬 · CTMC 튜닝 스튜디오 (오프라인)</title>
+<style>
+  :root { --bg:#0b1120; --panel:#111827; --border:#263449; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --ok:#34d399; --err:#f87171; --warn:#fbbf24; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:22px 16px 50px; font-family: system-ui,'Malgun Gothic',sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+  .wrap { max-width:980px; margin:0 auto; }
+  h1 { margin:0 0 6px; font-size:21px; }
+  .sub { margin:0 0 16px; font-size:13px; color:var(--muted); }
+  .panel { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:14px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:780px) { .grid2 { grid-template-columns:1fr; } }
+  .slider-row { display:grid; grid-template-columns:150px 1fr 56px; gap:8px; align-items:center; margin:6px 0; font-size:12.5px; }
+  input[type="number"] { width:72px; background:#0f172a; color:var(--text); border:1px solid #334155; border-radius:6px; padding:5px 7px; text-align:right; }
+  table { width:100%; border-collapse:collapse; font-size:12px; margin-top:8px; }
+  th, td { border-bottom:1px solid #1e293b; padding:5px 7px; text-align:center; font-variant-numeric:tabular-nums; }
+  th { color:var(--muted); background:#0f172a; }
+  .ok { color:var(--ok); font-weight:700; } .err { color:var(--err); font-weight:700; } .warn { color:var(--warn); font-weight:700; }
+  button { padding:8px 13px; border:0; border-radius:7px; background:var(--accent); color:#082f49; font-weight:700; font-size:12.5px; cursor:pointer; margin-right:6px; }
+  button.sec { background:#263449; color:var(--text); font-weight:600; }
+  pre { background:#0f172a; padding:10px; border-radius:8px; border:1px solid #263449; font-size:11.5px; overflow-x:auto; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>PFS v4 상관행렬 · CTMC 튜닝 스튜디오</h1>
+  <p class="sub">4축 상관행렬 양의 정부호(PSD) 실시간 점검 + 연속시간 마르코프 생성행렬(Q) &amp; Chapman-Kolmogorov 검증 + 즉시 몬테카를로 미리보기</p>
+
+  <div class="grid2">
+    <div class="panel">
+      <div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">4축 상관행렬 (R) 슬라이더</div>
+      <div id="corrSliders"></div>
+      <div id="cholStatus" style="margin:8px 0;font-size:12.5px;"></div>
+      <div id="cholTable"></div>
+    </div>
+
+    <div class="panel">
+      <div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">거시국면 연간 전이행렬 (P) &amp; CTMC 생성행렬 (Q)</div>
+      <div id="transInputs"></div>
+      <div id="ctmcStatus" style="margin:8px 0;font-size:12.5px;"></div>
+      <div id="ctmcInfo"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+      <strong>실시간 몬테카를로 분포 미리보기 (10,000회 · 5년)</strong>
+      <div>
+        <button id="previewBtn">미리보기 실행</button>
+        <button id="resetBtn" class="sec">기본값 복원</button>
+        <button id="exportBtn" class="sec">튜닝 설정 JSON 내보내기</button>
+      </div>
+    </div>
+    <div id="previewSvg" style="margin-top:10px;"></div>
+    <div id="previewMetrics" style="margin-top:6px;font-size:12px;color:var(--muted);"></div>
+  </div>
+
+  <div class="panel">
+    <strong>01-config.js 반영용 스니펫</strong>
+    <pre id="snippetOut"></pre>
+  </div>
+</div>
+
+<script>
+/* ../src/core/01-config.js */
+(function (root) {
+  'use strict';
+
+  var PFS = root.PFS = root.PFS || {};
+
+  var AXES = [
+    { id: 'work', label: '일·학업', index: 0, weight: 0.30 },
+    { id: 'finance', label: '재정', index: 1, weight: 0.30 },
+    { id: 'relation', label: '관계', index: 2, weight: 0.18 },
+    { id: 'health', label: '건강·생활', index: 3, weight: 0.22 }
+  ];
+
+  var STAGES = [
+    { id: 'teen', label: '중·고등학생' },
+    { id: 'student', label: '대학생·대학원생' },
+    { id: 'jobseek', label: '취업준비생' },
+    { id: 'worker', label: '직장인' },
+    { id: 'business', label: '프리랜서·사업가' }
+  ];
+
+  var SELECTION_MODES = [
+    { id: 'most_realistic', label: '가장 현실적인 대표 1개 (최빈·중심 궤적)' },
+    { id: 'median', label: '중앙값 P50 대표 경로' },
+    { id: 'p90', label: '상방 P90 대표 경로 (상위 10%)' },
+    { id: 'p10', label: '하방 P10 대표 경로 (하위 10%)' },
+    { id: 'random', label: '무작위 1개 (기존 방식)' }
+  ];
+
+  // Canonical 4x4 target correlation matrix for [work, finance, relation, health]
+  var CORR_MATRIX = [
+    [1.00, 0.48, 0.12, -0.10],
+    [0.48, 1.00, 0.22, 0.18],
+    [0.12, 0.22, 1.00, 0.24],
+    [-0.10, 0.18, 0.24, 1.00]
+  ];
+
+  function decomposeCholesky(matrix) {
+    if (!Array.isArray(matrix) || !matrix.length) return { ok: false, error: '행렬이 비어 있습니다.', L: null };
+    var n = matrix.length;
+    var L = [];
+    for (var i = 0; i < n; i++) {
+      if (!Array.isArray(matrix[i]) || matrix[i].length !== n) {
+        return { ok: false, error: '정사각 행렬이 아닙니다.', L: null };
+      }
+      L.push(new Array(n).fill(0));
+    }
+    for (var r = 0; r < n; r++) {
+      for (var c = 0; c <= r; c++) {
+        var symDiff = Math.abs(Number(matrix[r][c]) - Number(matrix[c][r]));
+        if (symDiff > 1e-6) {
+          return { ok: false, error: '대칭성 위반 (' + r + ',' + c + ')', L: null };
+        }
+        var sum = 0;
+        for (var k = 0; k < c; k++) sum += L[r][k] * L[c][k];
+        if (r === c) {
+          var diag = Number(matrix[r][r]) - sum;
+          if (!Number.isFinite(diag) || diag <= 1e-9) {
+            return { ok: false, error: '양의 정부호(PD) 위반: 대각 성분 ' + r + ' (' + diag.toFixed(6) + ')', L: null };
+          }
+          L[r][c] = Math.sqrt(diag);
+        } else {
+          L[r][c] = (Number(matrix[r][c]) - sum) / L[c][c];
+        }
+      }
+    }
+    return { ok: true, error: null, L: L };
+  }
+
+  function roundMatrix(mat, digits) {
+    var f = Math.pow(10, digits || 8);
+    return mat.map(function (row) {
+      return row.map(function (v) { return Math.round(v * f) / f; });
+    });
+  }
+
+  function validateTransitionMatrix(mat) {
+    if (!Array.isArray(mat) || mat.length < 2) return { ok: false, error: '전이행렬 차원 오류' };
+    var n = mat.length;
+    for (var i = 0; i < n; i++) {
+      if (!Array.isArray(mat[i]) || mat[i].length !== n) return { ok: false, error: '정사각 행렬이 아닙니다.' };
+      var s = 0;
+      for (var j = 0; j < n; j++) {
+        var v = Number(mat[i][j]);
+        if (!Number.isFinite(v) || v < 0 || v > 1) return { ok: false, error: '원소 범위 오류 (' + i + ',' + j + ')' };
+        s += v;
+      }
+      if (Math.abs(s - 1.0) > 1e-3) return { ok: false, error: i + '행 합계 오류: ' + s.toFixed(4) };
+    }
+    return { ok: true, error: null };
+  }
+
+  // Exact CTMC matrix exponential via uniformization: exp(Q * dt)
+  // Guaranteed non-negative probabilities and exact row sum = 1.0
+  function matrixExpUniformized(Q, dt) {
+    var n = Q.length;
+    var t = Math.max(0, Number(dt) || 0);
+    var res = [];
+    var i, j, k;
+    for (i = 0; i < n; i++) {
+      res.push(new Array(n).fill(0));
+      res[i][i] = 1.0;
+    }
+    if (t === 0) return res;
+
+    var lambda = 0;
+    for (i = 0; i < n; i++) {
+      var rate = -Number(Q[i][i]);
+      if (rate > lambda) lambda = rate;
+    }
+    if (lambda <= 1e-12) return res;
+
+    // P_unif = I + Q / lambda (stochastic matrix)
+    var Pu = [];
+    for (i = 0; i < n; i++) {
+      Pu.push(new Array(n).fill(0));
+      for (j = 0; j < n; j++) {
+        Pu[i][j] = (i === j ? 1.0 : 0.0) + Number(Q[i][j]) / lambda;
+        if (Pu[i][j] < 0) Pu[i][j] = 0;
+      }
+      var rSum = 0;
+      for (j = 0; j < n; j++) rSum += Pu[i][j];
+      if (rSum > 0) for (j = 0; j < n; j++) Pu[i][j] /= rSum;
+    }
+
+    var alpha = lambda * t;
+    // Truncate Poisson tail strictly below 1e-12
+    var maxK = Math.max(20, Math.min(200, Math.ceil(alpha + 8 * Math.sqrt(Math.max(1, alpha)) + 16)));
+    var w = Math.exp(-alpha);
+    var out = [];
+    var power = [];
+    for (i = 0; i < n; i++) {
+      out.push(new Array(n).fill(0));
+      power.push(new Array(n).fill(0));
+      power[i][i] = 1.0;
+      out[i][i] = w;
+    }
+    var weightSum = w;
+    for (k = 1; k <= maxK; k++) {
+      w = w * alpha / k;
+      var nextPow = [];
+      for (i = 0; i < n; i++) {
+        nextPow.push(new Array(n).fill(0));
+        for (j = 0; j < n; j++) {
+          var acc = 0;
+          for (var m = 0; m < n; m++) acc += power[i][m] * Pu[m][j];
+          nextPow[i][j] = acc;
+          out[i][j] += w * acc;
+        }
+      }
+      power = nextPow;
+      weightSum += w;
+      if (1.0 - weightSum < 1e-12 && k > alpha + 4) break;
+    }
+
+    // Normalize rows to exact 1.0
+    for (i = 0; i < n; i++) {
+      var s = 0;
+      for (j = 0; j < n; j++) {
+        if (out[i][j] < 0) out[i][j] = 0;
+        s += out[i][j];
+      }
+      if (s > 0) for (j = 0; j < n; j++) out[i][j] /= s;
+    }
+    return out;
+  }
+
+  // Approximate generator Q from annual transition matrix P using series log(I + A) or eigen/fallback
+  function estimateGeneratorFromAnnual(P) {
+    var n = P.length;
+    var Q = [];
+    var i, j, k;
+    // Direct inverse-scaling for 3x3 mildly diagonally dominant matrix via log(P) = log(I + (P - I))
+    // Use Padé-like Halley or repeated square root if needed: P^(1/m) -> m * (P^(1/m) - I)
+    // Repeated Denman-Beavers / Newton sqrt for m = 8 steps is fast and accurate for stochastic matrices
+    var A = P.map(function (row) { return row.slice(); });
+    // Compute 3 matrix square roots via fixed-point iteration X_{t+1} = 0.5*(X_t + M*X_t^-1) — or simpler Taylor on (A-I) after 4 sqrts
+    function matMul(X, Y) {
+      var Z = [];
+      for (var r = 0; r < n; r++) {
+        Z.push(new Array(n).fill(0));
+        for (var c = 0; c < n; c++) {
+          var acc = 0;
+          for (var m = 0; m < n; m++) acc += X[r][m] * Y[m][c];
+          Z[r][c] = acc;
+        }
+      }
+      return Z;
+    }
+    function matInv3(M) {
+      var a = M[0][0], b = M[0][1], c = M[0][2];
+      var d = M[1][0], e = M[1][1], f = M[1][2];
+      var g = M[2][0], h = M[2][1], ii = M[2][2];
+      var A00 = e * ii - f * h, A01 = -(d * ii - f * g), A02 = d * h - e * g;
+      var A10 = -(b * ii - c * h), A11 = a * ii - c * g, A12 = -(a * h - b * g);
+      var A20 = b * f - c * e, A21 = -(a * f - c * d), A22 = a * e - b * d;
+      var det = a * A00 + b * A01 + c * A02;
+      if (Math.abs(det) < 1e-12) return null;
+      return [
+        [A00 / det, A10 / det, A20 / det],
+        [A01 / det, A11 / det, A21 / det],
+        [A02 / det, A12 / det, A22 / det]
+      ];
+    }
+    var usedSqrts = 0;
+    if (n === 3) {
+      var okSqrt = true;
+      for (var s = 0; s < 3 && okSqrt; s++) {
+        var X = A.map(function (r) { return r.slice(); });
+        for (var it = 0; it < 20; it++) {
+          var invX = matInv3(X);
+          if (!invX) { okSqrt = false; break; }
+          var AXinv = matMul(A, invX);
+          var maxD = 0;
+          for (i = 0; i < n; i++) {
+            for (j = 0; j < n; j++) {
+              var nxt = 0.5 * (X[i][j] + AXinv[i][j]);
+              maxD = Math.max(maxD, Math.abs(nxt - X[i][j]));
+              X[i][j] = nxt;
+            }
+          }
+          if (maxD < 1e-11) break;
+        }
+        if (okSqrt) { A = X; usedSqrts++; }
+      }
+    }
+    // log(A) = sum_{k=1}^{16} (-1)^{k-1}/k * (A - I)^k
+    var B = [];
+    var term = [];
+    for (i = 0; i < n; i++) {
+      B.push(new Array(n).fill(0));
+      term.push(new Array(n).fill(0));
+      Q.push(new Array(n).fill(0));
+      for (j = 0; j < n; j++) {
+        B[i][j] = A[i][j] - (i === j ? 1.0 : 0.0);
+        term[i][j] = B[i][j];
+      }
+    }
+    var scale = Math.pow(2, usedSqrts);
+    for (k = 1; k <= 16; k++) {
+      var coef = ((k % 2 === 1) ? 1.0 : -1.0) / k;
+      for (i = 0; i < n; i++) {
+        for (j = 0; j < n; j++) Q[i][j] += coef * term[i][j];
+      }
+      term = matMul(term, B);
+    }
+    var hadNegativeOffDiag = false;
+    for (i = 0; i < n; i++) {
+      for (j = 0; j < n; j++) {
+        Q[i][j] *= scale;
+        if (i !== j && Q[i][j] < -1e-9) { hadNegativeOffDiag = true; Q[i][j] = 0; }
+        else if (i !== j && Q[i][j] < 0) Q[i][j] = 0;
+      }
+      var offSum = 0;
+      for (j = 0; j < n; j++) if (i !== j) offSum += Q[i][j];
+      Q[i][i] = -offSum;
+    }
+    return { Q: roundMatrix(Q, 6), validGenerator: !hadNegativeOffDiag };
+  }
+
+  function computeStationaryDist(P) {
+    var n = P.length;
+    var pi = new Array(n).fill(1 / n);
+    for (var it = 0; it < 200; it++) {
+      var nxt = new Array(n).fill(0);
+      for (var i = 0; i < n; i++) {
+        for (var j = 0; j < n; j++) nxt[j] += pi[i] * P[i][j];
+      }
+      var diff = 0;
+      for (var k = 0; k < n; k++) {
+        diff = Math.max(diff, Math.abs(nxt[k] - pi[k]));
+        pi[k] = nxt[k];
+      }
+      if (diff < 1e-12) break;
+    }
+    return pi;
+  }
+
+  var cholRes = decomposeCholesky(CORR_MATRIX);
+  var CORR_CHOLESKY = cholRes.ok ? roundMatrix(cholRes.L, 8) : [
+    [1.00000000, 0.00000000, 0.00000000, 0.00000000],
+    [0.48000000, 0.87726849, 0.00000000, 0.00000000],
+    [0.12000000, 0.18512007, 0.97536176, 0.00000000],
+    [-0.10000000, 0.25989763, 0.20903806, 0.93742003]
+  ];
+
+  // Macro Markov chain: 0=호황(boom), 1=보합(normal), 2=둔화(slowdown)
+  var MACRO_REGIMES = [
+    { id: 'boom', label: '경기 확장', driftWork: 0.055, driftFin: 0.065, volMul: 0.95, negShockMul: 0.80, posShockMul: 1.25 },
+    { id: 'normal', label: '평년 보합', driftWork: 0.000, driftFin: 0.000, volMul: 1.00, negShockMul: 1.00, posShockMul: 1.00 },
+    { id: 'slowdown', label: '경기 둔화', driftWork: -0.060, driftFin: -0.070, volMul: 1.18, negShockMul: 1.35, posShockMul: 0.78 }
+  ];
+
+  var MACRO_TRANSITION = [
+    [0.52, 0.38, 0.10],
+    [0.20, 0.60, 0.20],
+    [0.12, 0.42, 0.46]
+  ];
+
+  // Exact CTMC generator Q verified against scipy.linalg.logm(MACRO_TRANSITION)
+  // expm(Q * 1.0) reproduces MACRO_TRANSITION to < 1e-6 (1.67e-16 unrounded)
+  var MACRO_GENERATOR_Q = [
+    [-0.803137, 0.737365, 0.065772],
+    [0.383316, -0.806916, 0.423600],
+    [0.097054, 0.880496, -0.977550]
+  ];
+
+  var DEFAULT_SIM = {
+    totalRuns: 1000000,
+    chunkSize: 40000,
+    substepsPerYear: 12,
+    substepsPerMonth: 4,
+    substepsPerWeek: 1,
+    histBins: 40,
+    maxWorkers: 4,
+    minRunsPerWorker: 100000,
+    candidateLimit: 1200,
+    cohortRuns: 4000,
+    selectionMode: 'most_realistic',
+    prng: 'mulberry32',
+    useAntithetic: false
+  };
+
+  var RESOLUTION_RULES = {
+    weekMaxDays: 45,
+    monthMaxMonths: 18,
+    toggleMinMonths: 13,
+    toggleMaxMonths: 36
+  };
+
+  var BANNED_POETIC_WORDS = [
+    '입김', '여운', '파동', '궤도', '매듭', '조용히', '창밖',
+    '한 정거장', '뒤를 돌아보며', '흩어지는 오후', '조용한 확인',
+    '말을 걸어오는', '결이 비슷한', '숨을 쉴 수 있는'
+  ];
+
+  var BANNED_TRIVIAL_PHRASES = [
+    '카드 1장', '카드를 해지', '가계부', '영수증', '캘린더에', '폴더·파일',
+    '유통기한', '구독·요금제', '주간 합산', '모임 참여 횟수', '연락처를 정리',
+    '알림 시간을', '집안일과 세탁', '책상 높이를', '장보기를', '안내 사항을 확인',
+    '메신저 그룹을 정리', '주말 중 하루를 비워'
+  ];
+
+  var BANNED_VAGUE_SUBSTRINGS = [
+    '또는', '혹은', '1~2회', '1~2개', '외부 관계자', '가까운 지인',
+    '큰 금액의 예정', '예상 못한 제안', '누군가', '어딘가', '「', '」'
+  ];
+
+  var ADULT_ONLY_KEYWORDS = [
+    '퇴사', '권고사직', '이직 계약', '결혼식', '혼인신고', '전세 계약', '월세 계약',
+    '주택 청약', '준중형 승용차', '법인 전환', '사업자등록', '세무조사'
+  ];
+
+  var STOPWORDS = {
+    '나는': 1, '저는': 1, '내가': 1, '제가': 1, '지금': 1, '요즘': 1, '최근': 1,
+    '계속': 1, '조금': 1, '많이': 1, '아주': 1, '정말': 1, '진짜': 1, '그냥': 1,
+    '원래': 1, '아직': 1, '현재': 1, '앞으로': 1, '미래': 1, '생각': 1, '마음': 1,
+    '사람': 1, '성격': 1, '생활': 1, '하루': 1, '시간': 1, '정도': 1, '때문': 1
+  };
+
+  var NEGATION_TOKENS = [
+    '안 ', '않', '없', '못 ', '못하', '그만', '중단', '포기', '쉬고', '끊', '멀리', '아니'
+  ];
+
+  var VERIFIED_TOPIC_LEXICON = [
+    { key: 'dev', label: '소프트웨어 개발', match: ['개발자', '백엔드', '프론트엔드', '프론트', '풀스택', '코딩', '프로그래밍', '파이썬', '자바', '서버'] },
+    { key: 'design', label: '디자인', match: ['디자이너', '디자인', 'ui', 'ux', '일러스트', '영상편집', '브랜딩', '그래픽'] },
+    { key: 'business', label: '사업·창업', match: ['창업', '사업', '스타트업', '자영업', '쇼핑몰', '외주', '프리랜서', '매장'] },
+    { key: 'student', label: '학업·전공', match: ['대학생', '고등학생', '중학생', '대학원', '전공', '논문', '수능', '편입', '유학', '학점'] },
+    { key: 'jobseek', label: '취업·이직', match: ['취준', '취업', '이직', '면접', '공시', '공무원', '자격증', '인턴', '퇴사'] },
+    { key: 'finance', label: '자산·재무', match: ['주식', 'etf', '코인', '저축', '적금', '부동산', '청약', '전세', '대출', '부채', '빚'] },
+    { key: 'health', label: '건강·체력', match: ['헬스', '러닝', '수영', '다이어트', '식단', '허리', '디스크', '불면', '수술', '치료'] },
+    { key: 'writing', label: '집필·출판', match: ['글쓰기', '작가', '블로그', '뉴스레터', '출판', '번역', '에디터', '기자'] },
+    { key: 'moving', label: '주거·이사', match: ['이사', '자취', '독립', '해외', '이민', '워홀', '지방'] },
+    { key: 'family', label: '결혼·가족', match: ['결혼', '연애', '육아', '출산', '자녀', '부모님', '반려견', '반려묘'] }
+  ];
+
+  var DOMAIN_RULES = [
+    { key: 'dev', label: '개발·IT', keywords: ['개발', '코딩', '프로그래밍', '백엔드', '프론트', '풀스택', '엔지니어', '데이터', '소프트웨어', '서버', '파이썬', '자바'] },
+    { key: 'design', label: '디자인·창작', keywords: ['디자인', '디자이너', 'ui', 'ux', '일러스트', '영상', '편집', '브랜딩', '그래픽', '3d', '그림', '사진'] },
+    { key: 'business', label: '사업·창업', keywords: ['창업', '사업', '스타트업', '자영업', '대표', '프리랜서', '외주', '매장', '쇼핑몰', '수익화'] },
+    { key: 'student', label: '학생·학업', keywords: ['학생', '대학생', '고등학생', '중학생', '대학원', '전공', '논문', '졸업', '학점', '수능', '유학', '학교'] },
+    { key: 'jobseek', label: '취업·이직', keywords: ['취준', '취업', '이직', '면접', '서류', '자격증', '공시', '공무원', '포트폴리오', '인턴', '채용', '퇴사'] },
+    { key: 'finance', label: '재정·투자', keywords: ['투자', '주식', 'etf', '코인', '저축', '예금', '적금', '부동산', '대출', '빚', '부채', '학자금', '연봉', '월급'] },
+    { key: 'health', label: '건강·운동', keywords: ['운동', '헬스', '러닝', '수영', '다이어트', '식단', '수면', '체력', '병원', '허리', '치료', '금연'] },
+    { key: 'writing', label: '글쓰기·지식', keywords: ['글쓰기', '작가', '블로그', '뉴스레터', '출판', '책', '독서', '번역', '기자', '에디터'] },
+    { key: 'moving', label: '주거·이동', keywords: ['이사', '자취', '전세', '월세', '매수', '청약', '해외', '이민', '워홀', '출장', '독립'] },
+    { key: 'family', label: '가족·관계', keywords: ['가족', '부모님', '결혼', '연애', '육아', '출산', '자녀', '동거', '돌봄', '반려견', '반려동물', '남자친구', '여자친구'] }
+  ];
+
+  var LATENT_RULES = [
+    { axis: 'inertia', pos: ['꾸준', '성실', '루틴', '매일', '계획', '규칙', '안정', '절약', '저축', '장기'], neg: ['즉흥', '변덕', '미루', '중단', '포기', '불규칙', '퇴사'] },
+    { axis: 'volatility', pos: ['도전', '창업', '투자', '코인', '스타트업', '이직', '해외', '모험', '프리랜서', '급변'], neg: ['안정', '공무원', '안전', '보수', '예금', '적금', '현상유지'] },
+    { axis: 'momentum', pos: ['공부', '성장', '개발', '운동', '자격증', '준비', '실행', '집중', '성과', '승진', '부업', '프로젝트'], neg: ['무기력', '번아웃', '지침', '포기', '정체', '쉬고', '방황', '막막', '우울'] },
+    { axis: 'coupling', pos: ['함께', '팀', '동료', '모임', '스터디', '인맥', '멘토', '협업', '가족', '연애', '결혼'], neg: ['혼자', '독립', '개인', '내향', '단독', '1인'] },
+    { axis: 'slack', pos: ['여유', '저축', '예금', '흑자', '체력', '운동', '건강', '숙면', '비상금'], neg: ['빚', '대출', '부채', '적자', '수면부족', '야근', '과로', '촉박', '압박', '아프'] },
+    { axis: 'sensitivity', pos: ['예민', '불안', '걱정', '스트레스', '긴장', '완벽주의', '조급', '야근', '피로'], neg: ['무던', '느긋', '침착', '회복', '단단', '낙관', '멘탈'] },
+    { axis: 'entropyHint', pos: ['변화', '고민', '전환', '미정', '복잡', '겹침', '갈등', '선택', '변수', '불확실'], neg: ['단순', '일관', '고정', '명확', '정해짐', '예측', '반복'] }
+  ];
+
+  PFS.config = Object.freeze({
+    VERSION: '4.0.0',
+    AXES: AXES,
+    STAGES: STAGES,
+    SELECTION_MODES: SELECTION_MODES,
+    CORR_MATRIX: CORR_MATRIX,
+    CORR_CHOLESKY: CORR_CHOLESKY,
+    MACRO_REGIMES: MACRO_REGIMES,
+    MACRO_TRANSITION: MACRO_TRANSITION,
+    MACRO_GENERATOR_Q: MACRO_GENERATOR_Q,
+    DEFAULT_SIM: DEFAULT_SIM,
+    RESOLUTION_RULES: RESOLUTION_RULES,
+    BANNED_POETIC_WORDS: BANNED_POETIC_WORDS,
+    BANNED_TRIVIAL_PHRASES: BANNED_TRIVIAL_PHRASES,
+    BANNED_VAGUE_SUBSTRINGS: BANNED_VAGUE_SUBSTRINGS,
+    ADULT_ONLY_KEYWORDS: ADULT_ONLY_KEYWORDS,
+    STOPWORDS: STOPWORDS,
+    NEGATION_TOKENS: NEGATION_TOKENS,
+    VERIFIED_TOPIC_LEXICON: VERIFIED_TOPIC_LEXICON,
+    DOMAIN_RULES: DOMAIN_RULES,
+    LATENT_RULES: LATENT_RULES,
+    decomposeCholesky: decomposeCholesky,
+    validateTransitionMatrix: validateTransitionMatrix,
+    matrixExpUniformized: matrixExpUniformized,
+    estimateGeneratorFromAnnual: estimateGeneratorFromAnnual,
+    computeStationaryDist: computeStationaryDist
+  });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* ../src/core/02-rng.js */
+(function (root) {
+  'use strict';
+
+  var PFS = root.PFS = root.PFS || {};
+
+  function createRngModule() {
+    function getCryptoSeed() {
+      try {
+        if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+          var buf = new Uint32Array(1);
+          crypto.getRandomValues(buf);
+          if (buf[0] !== 0) return buf[0] >>> 0;
+        }
+      } catch (_) {}
+      var t = Date.now() & 0xffffffff;
+      var r = Math.floor(Math.random() * 0xffffffff);
+      return ((t ^ Math.imul(r, 0x45d9f3b)) >>> 0) || 0x9e3779b9;
+    }
+
+    function hashString(str) {
+      var s = String(str || '');
+      var h = 2166136261 >>> 0;
+      for (var i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+      return h >>> 0;
+    }
+
+    function mixSeed(a, b) {
+      var h = (a ^ Math.imul((b + 0x9e3779b9) | 0, 0x85ebca6b)) >>> 0;
+      h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+      return (h ^ (h >>> 16)) >>> 0;
+    }
+
+    function mulberry32(seed) {
+      var state = seed >>> 0;
+      return function next() {
+        state = (state + 0x6d2b79f5) | 0;
+        var t = Math.imul(state ^ (state >>> 15), 1 | state);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // 128-bit state PRNG (Small Fast Chaotic 32) for massive parallel Monte Carlo trials
+    function sfc32(seed) {
+      var s0 = seed >>> 0;
+      var a = mixSeed(s0, 0x243f6a88);
+      var b = mixSeed(s0, 0x85a308d3);
+      var c = mixSeed(s0, 0x13198a2e);
+      var d = mixSeed(s0, 0x03707344) || 1;
+      for (var warm = 0; warm < 12; warm++) {
+        var wt = (a + b) | 0;
+        a = b ^ (b >>> 9);
+        b = (c + (c << 3)) | 0;
+        c = ((c << 21) | (c >>> 11));
+        d = (d + 1) | 0;
+        wt = (wt + d) | 0;
+        c = (c + wt) | 0;
+      }
+      return function next() {
+        a |= 0; b |= 0; c |= 0; d |= 0;
+        var t = (a + b) | 0;
+        a = b ^ (b >>> 9);
+        b = (c + (c << 3)) | 0;
+        c = ((c << 21) | (c >>> 11));
+        d = (d + 1) | 0;
+        t = (t + d) | 0;
+        c = (c + t) | 0;
+        return (t >>> 0) / 4294967296;
+      };
+    }
+
+    function createPrng(seed, kind) {
+      return kind === 'sfc32' ? sfc32(seed) : mulberry32(seed);
+    }
+
+    function createNormal(rng, signFlip) {
+      var hasSpare = false;
+      var spare = 0;
+      var sgn = signFlip === -1 ? -1 : 1;
+      return function normal() {
+        if (hasSpare) {
+          hasSpare = false;
+          return spare * sgn;
+        }
+        var u1 = rng();
+        if (u1 < 1e-12) u1 = 1e-12;
+        var u2 = rng();
+        var mag = Math.sqrt(-2.0 * Math.log(u1));
+        spare = mag * Math.sin(6.283185307179586 * u2);
+        hasSpare = true;
+        return mag * Math.cos(6.283185307179586 * u2) * sgn;
+      };
+    }
+
+    function sampleShock(rng, probability, scale, cap) {
+      if (rng() >= probability) return 0;
+      var u = rng();
+      if (u < 0.002) u = 0.002;
+      if (u > 0.998) u = 0.998;
+      var raw = Math.tan(Math.PI * (u - 0.5)) * scale;
+      var lim = cap > 0 ? cap : 2.5;
+      if (raw > lim) return lim;
+      if (raw < -lim) return -lim;
+      return raw;
+    }
+
+    // Asymmetric tail jump: heavier negative tail (accidents, layoffs, scams) than upside windfalls
+    function sampleAsymmetricShock(rng, probability, negScale, posScale, cap, negProb) {
+      if (rng() >= probability) return 0;
+      var isNeg = rng() < negProb;
+      var u = rng();
+      if (u < 1e-4) u = 1e-4;
+      var mag = -Math.log(u) * (isNeg ? negScale : posScale);
+      var lim = cap > 0 ? cap : 2.4;
+      if (mag > lim) mag = lim;
+      return isNeg ? -mag : mag;
+    }
+
+    function randInt(rng, minInclusive, maxInclusive) {
+      var lo = Math.floor(minInclusive);
+      var hi = Math.floor(maxInclusive);
+      if (hi <= lo) return lo;
+      return lo + Math.floor(rng() * (hi - lo + 1));
+    }
+
+    function pick(rng, list) {
+      if (!list || !list.length) return null;
+      return list[Math.floor(rng() * list.length)];
+    }
+
+    return {
+      getCryptoSeed: getCryptoSeed,
+      hashString: hashString,
+      mixSeed: mixSeed,
+      mulberry32: mulberry32,
+      sfc32: sfc32,
+      createPrng: createPrng,
+      createNormal: createNormal,
+      sampleShock: sampleShock,
+      sampleAsymmetricShock: sampleAsymmetricShock,
+      randInt: randInt,
+      pick: pick
+    };
+  }
+
+  var api = createRngModule();
+  api.factory = createRngModule;
+  PFS.rng = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* ../src/core/03-josa.js */
+(function (root) {
+  'use strict';
+
+  var PFS = root.PFS = root.PFS || {};
+
+  var DIGIT_BATCHIM = [true, true, false, true, false, false, true, true, true, false];
+  var DIGIT_RIEUL = [false, true, false, false, false, false, false, true, true, false];
+  var ALPHA_BATCHIM = { l: true, m: true, n: true, r: true };
+  var ALPHA_RIEUL = { l: true, r: true };
+
+  function stripTrailingDecor(text) {
+    var s = String(text || '').trim();
+    if (/[)\]]$/.test(s)) {
+      var stripped = s.replace(/\s*[(\[][^()\[\]]*[)\]]$/, '').trim();
+      if (stripped) s = stripped;
+    }
+    return s.replace(/[\s"'`’”」』〉》.,!?…~]+$/g, '');
+  }
+
+  function inspectEnd(word) {
+    var s = stripTrailingDecor(word);
+    if (!s) return { hasBatchim: false, isRieul: false, known: false };
+
+    var ch = s.charAt(s.length - 1);
+    var code = s.charCodeAt(s.length - 1);
+
+    if (code >= 0xac00 && code <= 0xd7a3) {
+      var jong = (code - 0xac00) % 28;
+      return { hasBatchim: jong !== 0, isRieul: jong === 8, known: true };
+    }
+    if (ch >= '0' && ch <= '9') {
+      var d = ch.charCodeAt(0) - 48;
+      return { hasBatchim: DIGIT_BATCHIM[d], isRieul: DIGIT_RIEUL[d], known: true };
+    }
+    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
+      var lower = ch.toLowerCase();
+      return { hasBatchim: Boolean(ALPHA_BATCHIM[lower]), isRieul: Boolean(ALPHA_RIEUL[lower]), known: true };
+    }
+    return { hasBatchim: false, isRieul: false, known: false };
+  }
+
+  var PAIRS = {
+    '은/는': ['은', '는'],
+    '는/은': ['은', '는'],
+    '이/가': ['이', '가'],
+    '가/이': ['이', '가'],
+    '을/를': ['을', '를'],
+    '를/을': ['을', '를'],
+    '과/와': ['과', '와'],
+    '와/과': ['과', '와'],
+    '아/야': ['아', '야'],
+    '야/아': ['아', '야'],
+    '이라/라': ['이라', '라'],
+    '라/이라': ['이라', '라'],
+    '으로/로': ['으로', '로'],
+    '로/으로': ['으로', '로']
+  };
+
+  function pick(word, pairKey) {
+    var pair = PAIRS[pairKey];
+    if (!pair) return '';
+    var info = inspectEnd(word);
+    if (!info.known) return pair[0];
+    if (pairKey === '으로/로' || pairKey === '로/으로') {
+      return (!info.hasBatchim || info.isRieul) ? '로' : '으로';
+    }
+    return info.hasBatchim ? pair[0] : pair[1];
+  }
+
+  function attach(word, pairKey) {
+    var w = String(word || '').trim();
+    if (!w) return '';
+    return w + pick(w, pairKey);
+  }
+
+  function formatComma(num) {
+    return Math.round(Number(num) || 0).toLocaleString('ko-KR');
+  }
+
+  // Handles negative amounts cleanly (e.g. -15000 -> -1억 5,000만 원)
+  function formatKRW(manWon) {
+    var raw = Math.round(Number(manWon) || 0);
+    var sign = raw < 0 ? '-' : '';
+    var val = Math.abs(raw);
+    if (val >= 10000) {
+      var eok = Math.floor(val / 10000);
+      var rem = val % 10000;
+      if (rem === 0) return sign + eok + '억 원';
+      return sign + eok + '억 ' + formatComma(rem) + '만 원';
+    }
+    return sign + formatComma(val) + '만 원';
+  }
+
+  function formatSigned(num, digits) {
+    var n = Number(num);
+    if (!Number.isFinite(n)) return '0';
+    var d = digits !== undefined ? digits : 3;
+    return (n > 0 ? '+' : '') + n.toFixed(d);
+  }
+
+  function formatPct(num, digits) {
+    var n = Number(num);
+    if (!Number.isFinite(n)) return '0.0%';
+    return n.toFixed(digits !== undefined ? digits : 1) + '%';
+  }
+
+  function formatDateKo(dateObj) {
+    if (!dateObj || typeof dateObj.getFullYear !== 'function') return '';
+    return dateObj.getFullYear() + '년 ' + (dateObj.getMonth() + 1) + '월 ' + dateObj.getDate() + '일';
+  }
+
+  function formatMonthKo(dateObj) {
+    if (!dateObj || typeof dateObj.getFullYear !== 'function') return '';
+    return dateObj.getFullYear() + '년 ' + (dateObj.getMonth() + 1) + '월';
+  }
+
+  function formatMonthDayKey(dateObj) {
+    if (!dateObj || typeof dateObj.getFullYear !== 'function') return '';
+    return (dateObj.getMonth() + 1) + '-' + dateObj.getDate();
+  }
+
+  PFS.josa = Object.freeze({
+    inspectEnd: inspectEnd,
+    pick: pick,
+    attach: attach,
+    formatComma: formatComma,
+    formatKRW: formatKRW,
+    formatSigned: formatSigned,
+    formatPct: formatPct,
+    formatDateKo: formatDateKo,
+    formatMonthKo: formatMonthKo,
+    formatMonthDayKey: formatMonthDayKey
+  });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* ../src/logic/05-engine.js */
+(function (root) {
+  'use strict';
+
+  var PFS = root.PFS = root.PFS || {};
+  if (!PFS.rng || !PFS.config) {
+    throw new Error('[PFS.engine] 01-config.js, 02-rng.js가 먼저 로드되어야 합니다.');
+  }
+
+  function createEngineModule(rngApi, cfgData) {
+    var cfg = cfgData || {};
+    var CHOL = cfg.CORR_CHOLESKY;
+    var MACRO = cfg.MACRO_REGIMES;
+    var Q_MAT = cfg.MACRO_GENERATOR_Q;
+    var AXES_CFG = cfg.AXES;
+    var AXIS_W = AXES_CFG
+      ? AXES_CFG.map(function (a) { return a.weight; })
+      : [0.30, 0.30, 0.18, 0.22];
+
+    function clamp(v, lo, hi) {
+      return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    // Pure uniformization exp(Q * dt) inside factory so Web Workers have zero external deps
+    function matExpUniform(Q, dt) {
+      var n = Q.length;
+      var t = Math.max(0, Number(dt) || 0);
+      var i, j, k, m;
+      var res = [];
+      for (i = 0; i < n; i++) {
+        res.push(new Array(n).fill(0));
+        res[i][i] = 1.0;
+      }
+      if (t === 0) return res;
+      var lambda = 0;
+      for (i = 0; i < n; i++) {
+        var r = -Number(Q[i][i]);
+        if (r > lambda) lambda = r;
+      }
+      if (lambda <= 1e-12) return res;
+      var Pu = [];
+      for (i = 0; i < n; i++) {
+        Pu.push(new Array(n).fill(0));
+        var s = 0;
+        for (j = 0; j < n; j++) {
+          var v = (i === j ? 1.0 : 0.0) + Number(Q[i][j]) / lambda;
+          if (v < 0) v = 0;
+          Pu[i][j] = v;
+          s += v;
+        }
+        if (s > 0) for (j = 0; j < n; j++) Pu[i][j] /= s;
+      }
+      var alpha = lambda * t;
+      var maxK = Math.max(16, Math.min(180, Math.ceil(alpha + 8 * Math.sqrt(Math.max(1, alpha)) + 14)));
+      var w = Math.exp(-alpha);
+      var out = [];
+      var power = [];
+      for (i = 0; i < n; i++) {
+        out.push(new Array(n).fill(0));
+        power.push(new Array(n).fill(0));
+        power[i][i] = 1.0;
+        out[i][i] = w;
+      }
+      var wSum = w;
+      for (k = 1; k <= maxK; k++) {
+        w = w * alpha / k;
+        var nextPow = [];
+        for (i = 0; i < n; i++) {
+          nextPow.push(new Array(n).fill(0));
+          for (j = 0; j < n; j++) {
+            var acc = 0;
+            for (m = 0; m < n; m++) acc += power[i][m] * Pu[m][j];
+            nextPow[i][j] = acc;
+            out[i][j] += w * acc;
+          }
+        }
+        power = nextPow;
+        wSum += w;
+        if (1.0 - wSum < 1e-12 && k > alpha + 4) break;
+      }
+      for (i = 0; i < n; i++) {
+        var rs = 0;
+        for (j = 0; j < n; j++) { if (out[i][j] < 0) out[i][j] = 0; rs += out[i][j]; }
+        if (rs > 0) for (j = 0; j < n; j++) out[i][j] /= rs;
+      }
+      return out;
+    }
+
+    function computeTransitionMatrix(dtYears) {
+      if (Q_MAT && Q_MAT.length === 3) return matExpUniform(Q_MAT, dtYears);
+      return cfg.MACRO_TRANSITION;
+    }
+
+    function buildPeriodTransitions(periodDurations) {
+      var cache = {};
+      var mats = new Array(periodDurations.length);
+      for (var i = 0; i < periodDurations.length; i++) {
+        var d = periodDurations[i];
+        var key = String(d);
+        if (!cache[key]) cache[key] = computeTransitionMatrix(d / 365.25);
+        mats[i] = cache[key];
+      }
+      return mats;
+    }
+
+    function computeHorizonSpec(startDateInput, totalDays, forcedResolution) {
+      var start = startDateInput instanceof Date
+        ? new Date(startDateInput.getTime())
+        : new Date();
+      start.setHours(0, 0, 0, 0);
+
+      var days = Math.max(7, Math.round(Number(totalDays) || 365));
+      var monthsApprox = days / 30.4375;
+      var resolution = forcedResolution || 'auto';
+
+      if (resolution === 'auto') {
+        if (days <= 45) resolution = 'week';
+        else if (monthsApprox <= 18) resolution = 'month';
+        else resolution = 'year';
+      }
+
+      var periods = [];
+      var cursor = new Date(start.getTime());
+      var endLimit = new Date(start.getTime());
+      endLimit.setDate(endLimit.getDate() + days);
+
+      var idx = 0;
+      while (cursor.getTime() < endLimit.getTime() && idx < 120) {
+        var next = new Date(cursor.getTime());
+        if (resolution === 'week') next.setDate(next.getDate() + 7);
+        else if (resolution === 'month') next.setMonth(next.getMonth() + 1);
+        else next.setFullYear(next.getFullYear() + 1);
+
+        if (next.getTime() > endLimit.getTime()) next = new Date(endLimit.getTime());
+        var periodEnd = new Date(next.getTime());
+        if (periodEnd.getTime() > cursor.getTime()) periodEnd.setDate(periodEnd.getDate() - 1);
+
+        periods.push({
+          index: idx,
+          resolution: resolution,
+          startDate: new Date(cursor.getTime()),
+          endDate: periodEnd,
+          durationDays: Math.max(1, Math.round((next.getTime() - cursor.getTime()) / 86400000))
+        });
+        cursor = next;
+        idx++;
+      }
+
+      var subPerPeriod = resolution === 'year' ? 12 : (resolution === 'month' ? 4 : 1);
+      return {
+        startDate: start,
+        endDate: endLimit,
+        totalDays: days,
+        totalYears: days / 365.25,
+        monthsApprox: monthsApprox,
+        resolution: resolution,
+        substepsPerPeriod: subPerPeriod,
+        periods: periods
+      };
+    }
+
+    // Single source of truth for physics time-grid & precomputed CTMC matrices
+    function buildStepSchedule(horizonSpec, overrideSubsteps) {
+      var res = horizonSpec.resolution || 'year';
+      var sub = overrideSubsteps > 0
+        ? Math.round(overrideSubsteps)
+        : (horizonSpec.substepsPerPeriod || (res === 'year' ? 12 : (res === 'month' ? 4 : 1)));
+      var periodDurations = [];
+      for (var i = 0; i < horizonSpec.periods.length; i++) {
+        periodDurations.push(horizonSpec.periods[i].durationDays);
+      }
+      return {
+        periodDurations: periodDurations,
+        periodTransitions: buildPeriodTransitions(periodDurations),
+        substepsPerPeriod: sub,
+        periodCount: periodDurations.length,
+        totalSteps: periodDurations.length * sub,
+        totalYears: horizonSpec.totalYears || (horizonSpec.totalDays / 365.25)
+      };
+    }
+
+    function nextMacroRegime(curIdx, rng, dtYearsOrMatrix) {
+      var mat = null;
+      if (Array.isArray(dtYearsOrMatrix)) {
+        mat = dtYearsOrMatrix;
+      } else if (typeof dtYearsOrMatrix === 'number' && dtYearsOrMatrix >= 0) {
+        mat = computeTransitionMatrix(dtYearsOrMatrix);
+      } else {
+        mat = cfg.MACRO_TRANSITION;
+      }
+      var row = mat[curIdx] || mat[1];
+      var u = rng();
+      if (u < row[0]) return 0;
+      if (u < row[0] + row[1]) return 1;
+      return 2;
+    }
+
+    function stepState4D(state, latent, dtYears, rng, normal, macroIdx, intervention) {
+      var macro = MACRO[macroIdx !== undefined ? macroIdx : 1] || MACRO[1];
+      var iv = intervention || null;
+      var inertia = latent.inertia;
+      var volMulIv = (iv && Number.isFinite(iv.volMul)) ? iv.volMul : 1.0;
+      var shockMulIv = (iv && Number.isFinite(iv.shockMul)) ? iv.shockMul : 1.0;
+      var vol = (0.075 + latent.volatility * 0.21) * macro.volMul * volMulIv;
+      var driftBase = (latent.momentum - 0.46) * 0.22;
+      var coupling = 0.06 + latent.coupling * 0.14;
+      var slackFactor = 0.80 + (1.0 - latent.slack) * 0.45;
+      var sens = 0.70 + latent.sensitivity * 0.60;
+      var entropy = latent.entropyHint;
+      var sqrtDt = Math.sqrt(dtYears);
+
+      var z0 = normal();
+      var z1 = normal();
+      var z2 = normal();
+      var z3 = normal();
+      var e0 = CHOL[0][0] * z0;
+      var e1 = CHOL[1][0] * z0 + CHOL[1][1] * z1;
+      var e2 = CHOL[2][0] * z0 + CHOL[2][1] * z1 + CHOL[2][2] * z2;
+      var e3 = CHOL[3][0] * z0 + CHOL[3][1] * z1 + CHOL[3][2] * z2 + CHOL[3][3] * z3;
+
+      var x = state[0];
+      var y = state[1];
+      var z = state[2];
+      var w = state[3];
+
+      var dW = iv && Number.isFinite(iv.driftWorkDelta) ? iv.driftWorkDelta : 0;
+      var dF = iv && Number.isFinite(iv.driftFinDelta) ? iv.driftFinDelta : 0;
+      var dR = iv && Number.isFinite(iv.driftRelDelta) ? iv.driftRelDelta : 0;
+      var dH = iv && Number.isFinite(iv.driftHealthDelta) ? iv.driftHealthDelta : 0;
+
+      var revert = (0.20 + inertia * 0.42) * dtYears;
+      var dx = (driftBase + macro.driftWork + dW + 0.13 * w + 0.07 * z) * dtYears - revert * x + vol * sqrtDt * e0;
+      var dy = (0.11 * x + macro.driftFin + dF - 0.04 * (1.0 - latent.slack)) * dtYears - revert * 0.72 * y + vol * slackFactor * sqrtDt * e1;
+      var dz = (coupling * (x * 0.45 + w * 0.35) + dR) * dtYears - revert * 0.90 * z + (vol * 0.82) * sqrtDt * e2;
+      var dw = (-0.06 * Math.abs(x) * sens + 0.08 * latent.slack + dH) * dtYears - revert * 0.85 * w + (vol * 0.70) * sqrtDt * e3;
+
+      var shockProb = (0.04 + entropy * 0.07) * dtYears * shockMulIv;
+      var negBiasRaw = 0.56 + (macroIdx === 2 ? 0.10 : (macroIdx === 0 ? -0.08 : 0)) + (1.0 - latent.slack) * 0.06;
+      var negBias = clamp(negBiasRaw, 0.35, 0.75);
+      var shockVal = rngApi.sampleAsymmetricShock(
+        rng,
+        shockProb,
+        (0.28 + vol * 0.65) * macro.negShockMul,
+        (0.22 + vol * 0.45) * macro.posShockMul,
+        2.1,
+        negBias
+      );
+
+      var shockAxis = -1;
+      if (shockVal !== 0) {
+        shockAxis = Math.floor(rng() * 4);
+        if (shockAxis === 0) { dx += shockVal; dy += shockVal * 0.35; }
+        else if (shockAxis === 1) { dy += shockVal * slackFactor; dw += shockVal * 0.18; }
+        else if (shockAxis === 2) { dz += shockVal * (0.7 + latent.coupling * 0.55); dw += shockVal * 0.15; }
+        else { dw += shockVal * sens; dx += shockVal * 0.20; }
+      }
+
+      state[0] = clamp(x + dx, -6.0, 6.0);
+      state[1] = clamp(y + dy, -6.0, 6.0);
+      state[2] = clamp(z + dz, -6.0, 6.0);
+      state[3] = clamp(w + dw, -6.0, 6.0);
+
+      return { shockAxis: shockAxis, shockMag: shockVal };
+    }
+
+    function compositeScore(state) {
+      return (state[0] * AXIS_W[0]) + (state[1] * AXIS_W[1]) + (state[2] * AXIS_W[2]) + (state[3] * AXIS_W[3]);
+    }
+
+    function makeTrialRng(seed, prngKind) {
+      if (rngApi.createPrng) return rngApi.createPrng(seed, prngKind || 'mulberry32');
+      return rngApi.mulberry32(seed);
+    }
+
+    // Core per-trial simulation using Welford online moments, CTMC transitions & optional antithetic pairing
+    function runRangeSync(latent, schedule, startIndex, count, workerSeed, targetGlobalIndex, opts) {
+      var o = opts || {};
+      var initSt = (Array.isArray(o.initialState) && o.initialState.length === 4) ? o.initialState : [0, 0, 0, 0];
+      var initMacro = (o.initialMacroIdx === 0 || o.initialMacroIdx === 1 || o.initialMacroIdx === 2) ? o.initialMacroIdx : 1;
+      var prngKind = o.prng || 'mulberry32';
+      var useAntithetic = Boolean(o.useAntithetic);
+      var intervention = o.intervention || null;
+      var fanSampleStride = o.fanSampleStride > 0 ? o.fanSampleStride : Math.max(1, Math.floor(count / 256));
+
+      var pCount = schedule.periodCount;
+      var durations = schedule.periodDurations;
+      var pTrans = schedule.periodTransitions || buildPeriodTransitions(durations);
+      var sub = schedule.substepsPerPeriod;
+      var len4 = pCount * 4;
+
+      var scores = new Float32Array(count);
+      var meanAxis = new Float64Array(len4);
+      var m2Axis = new Float64Array(len4);
+      var macroCounts = new Float64Array(3);
+      var shockSum = 0;
+      var drawdownSum = 0;
+      var chosenSeed = -1;
+      var chosenScore = 0;
+
+      // Reservoir-style evenly spaced composite snapshots for period fan chart
+      var fanCap = Math.min(count, Math.ceil(count / fanSampleStride));
+      var fanComposites = new Float32Array(fanCap * pCount);
+      var fanWritten = 0;
+
+      var state = [0, 0, 0, 0];
+      for (var j = 0; j < count; j++) {
+        var globalIdx = startIndex + j;
+        var baseGlobal = useAntithetic ? (globalIdx & ~1) : globalIdx;
+        var signFlip = (useAntithetic && (globalIdx & 1) === 1) ? -1 : 1;
+        var trialSeed = rngApi.mixSeed(workerSeed, globalIdx);
+        var pairSeed = useAntithetic ? rngApi.mixSeed(workerSeed, baseGlobal) : trialSeed;
+        var rng = makeTrialRng(pairSeed, prngKind);
+        var normal = rngApi.createNormal(rng, signFlip);
+
+        state[0] = initSt[0]; state[1] = initSt[1]; state[2] = initSt[2]; state[3] = initSt[3];
+        var macroIdx = initMacro;
+        var trialShocks = 0;
+        var peakComp = compositeScore(state);
+        var maxDd = 0;
+        var saveFan = (j % fanSampleStride === 0) && (fanWritten < fanCap);
+        var fanBase = fanWritten * pCount;
+        var nObs = j + 1;
+
+        for (var p = 0; p < pCount; p++) {
+          macroIdx = nextMacroRegime(macroIdx, rng, pTrans[p]);
+          macroCounts[macroIdx] += 1;
+          var dtYears = (durations[p] / 365.25) / sub;
+          for (var s = 0; s < sub; s++) {
+            var info = stepState4D(state, latent, dtYears, rng, normal, macroIdx, intervention);
+            if (info.shockMag !== 0) trialShocks++;
+          }
+          var base = p * 4;
+          for (var a = 0; a < 4; a++) {
+            var val = state[a];
+            var delta = val - meanAxis[base + a];
+            meanAxis[base + a] += delta / nObs;
+            var delta2 = val - meanAxis[base + a];
+            m2Axis[base + a] += delta * delta2;
+          }
+          var pComp = compositeScore(state);
+          if (pComp > peakComp) peakComp = pComp;
+          var dd = peakComp - pComp;
+          if (dd > maxDd) maxDd = dd;
+          if (saveFan) fanComposites[fanBase + p] = pComp;
+        }
+        if (saveFan) fanWritten++;
+
+        shockSum += trialShocks;
+        drawdownSum += maxDd;
+        var sc = compositeScore(state);
+        scores[j] = sc;
+        if (globalIdx === targetGlobalIndex) {
+          chosenSeed = trialSeed;
+          chosenScore = sc;
+        }
+      }
+
+      return {
+        scores: scores,
+        count: count,
+        meanAxis: meanAxis,
+        m2Axis: m2Axis,
+        macroCounts: macroCounts,
+        shockSum: shockSum,
+        drawdownSum: drawdownSum,
+        fanComposites: fanComposites.subarray(0, fanWritten * pCount),
+        fanCount: fanWritten,
+        chosenSeed: chosenSeed,
+        chosenScore: chosenScore
+      };
+    }
+
+    // Parallel Chan-Golub-LeVeque merge of Welford (count, mean, M2) blocks
+    function mergeWelfordMoments(partList, totalRuns, periodCount) {
+      var len = periodCount * 4;
+      var mean = new Float64Array(len);
+      var m2 = new Float64Array(len);
+      var std = new Float64Array(len);
+      var macroCounts = new Float64Array(3);
+      var shockSum = 0;
+      var drawdownSum = 0;
+      var totalN = 0;
+
+      for (var w = 0; w < partList.length; w++) {
+        var pt = partList[w];
+        var nb = pt.count || 0;
+        if (nb <= 0) continue;
+        var na = totalN;
+        var nSum = na + nb;
+        for (var k = 0; k < len; k++) {
+          var delta = pt.meanAxis[k] - mean[k];
+          mean[k] = (na * mean[k] + nb * pt.meanAxis[k]) / nSum;
+          m2[k] = m2[k] + pt.m2Axis[k] + (delta * delta * na * nb) / nSum;
+        }
+        totalN = nSum;
+        if (pt.macroCounts) {
+          macroCounts[0] += pt.macroCounts[0];
+          macroCounts[1] += pt.macroCounts[1];
+          macroCounts[2] += pt.macroCounts[2];
+        }
+        shockSum += pt.shockSum || 0;
+        drawdownSum += pt.drawdownSum || 0;
+      }
+
+      var denom = Math.max(1, totalN || totalRuns);
+      for (var i = 0; i < len; i++) {
+        std[i] = Math.sqrt(Math.max(0.0064, m2[i] / denom));
+      }
+      var mTotal = Math.max(1, macroCounts[0] + macroCounts[1] + macroCounts[2]);
+      return {
+        mean: mean,
+        std: std,
+        avgShockCount: shockSum / denom,
+        avgMaxDrawdown: Number((drawdownSum / denom).toFixed(4)),
+        macroOccupancyPct: {
+          boom: Number(((macroCounts[0] * 100) / mTotal).toFixed(2)),
+          normal: Number(((macroCounts[1] * 100) / mTotal).toFixed(2)),
+          slowdown: Number(((macroCounts[2] * 100) / mTotal).toFixed(2))
+        }
+      };
+    }
+
+    function computeFanChart(fanChunks, periodCount) {
+      var rows = [];
+      var total = 0;
+      for (var c = 0; c < fanChunks.length; c++) {
+        total += Math.floor(fanChunks[c].length / periodCount);
+      }
+      if (!total || periodCount <= 0) return [];
+      var col = new Float32Array(total);
+      for (var p = 0; p < periodCount; p++) {
+        var idx = 0;
+        for (var c2 = 0; c2 < fanChunks.length; c2++) {
+          var arr = fanChunks[c2];
+          var n = Math.floor(arr.length / periodCount);
+          for (var r = 0; r < n; r++) col[idx++] = arr[r * periodCount + p];
+        }
+        var slice = Array.prototype.slice.call(col, 0, idx);
+        slice.sort(function (a, b) { return a - b; });
+        var qAt = function (pr) {
+          var k = Math.floor(clamp(pr, 0, 1) * (slice.length - 1));
+          return Number(slice[k].toFixed(4));
+        };
+        rows.push({
+          periodIndex: p,
+          p10: qAt(0.10),
+          p25: qAt(0.25),
+          p50: qAt(0.50),
+          p75: qAt(0.75),
+          p90: qAt(0.90)
+        });
+      }
+      return rows;
+    }
+
+    function computeExactRank(scoreChunks, chosenScore) {
+      var higher = 0;
+      var total = 0;
+      for (var c = 0; c < scoreChunks.length; c++) {
+        var arr = scoreChunks[c];
+        total += arr.length;
+        for (var i = 0; i < arr.length; i++) {
+          if (arr[i] > chosenScore) higher++;
+        }
+      }
+      var rank = higher + 1;
+      var topPct = total > 0 ? (rank * 100) / total : 50;
+      return { rank: rank, totalRuns: total, topPercentile: Number(topPct.toFixed(2)) };
+    }
+
+    function computeHistogram(scoreChunks, binCount) {
+      var binsN = binCount > 4 ? binCount : 40;
+      var minVal = Infinity;
+      var maxVal = -Infinity;
+      var total = 0;
+      for (var c = 0; c < scoreChunks.length; c++) {
+        var arr = scoreChunks[c];
+        total += arr.length;
+        for (var i = 0; i < arr.length; i++) {
+          var v = arr[i];
+          if (v < minVal) minVal = v;
+          if (v > maxVal) maxVal = v;
+        }
+      }
+      if (!Number.isFinite(minVal) || !Number.isFinite(maxVal) || maxVal - minVal < 1e-6) {
+        minVal = -1;
+        maxVal = 1;
+      }
+      var bins = new Uint32Array(binsN);
+      var span = maxVal - minVal;
+      for (var c2 = 0; c2 < scoreChunks.length; c2++) {
+        var arr2 = scoreChunks[c2];
+        for (var j = 0; j < arr2.length; j++) {
+          var idx = Math.floor(((arr2[j] - minVal) / span) * binsN);
+          if (idx < 0) idx = 0;
+          else if (idx >= binsN) idx = binsN - 1;
+          bins[idx]++;
+        }
+      }
+
+      var modeBin = 0;
+      var modeCount = 0;
+      for (var b = 0; b < binsN; b++) {
+        if (bins[b] > modeCount) { modeCount = bins[b]; modeBin = b; }
+      }
+      var binWidth = span / binsN;
+      var modeLoBin = Math.max(0, modeBin - 1);
+      var modeHiBin = Math.min(binsN - 1, modeBin + 1);
+      var bandCount = 0;
+      for (var mb = modeLoBin; mb <= modeHiBin; mb++) bandCount += bins[mb];
+
+      return {
+        min: minVal,
+        max: maxVal,
+        bins: bins,
+        total: total,
+        modeBin: modeBin,
+        modeCenter: minVal + (modeBin + 0.5) * binWidth,
+        modeLo: minVal + modeLoBin * binWidth,
+        modeHi: minVal + (modeHiBin + 1) * binWidth,
+        modeDensityPct: total > 0 ? Number(((bandCount * 100) / total).toFixed(2)) : 0
+      };
+    }
+
+    // Golden-ratio quasi-random subsampling avoids periodic aliasing across antithetic pairs
+    function estimateQuantiles(scoreChunks, probs) {
+      var total = 0;
+      for (var c = 0; c < scoreChunks.length; c++) total += scoreChunks[c].length;
+      if (total === 0) return probs.map(function () { return 0; });
+      var maxSample = 50000;
+      var sample = [];
+      if (total <= maxSample) {
+        for (var c0 = 0; c0 < scoreChunks.length; c0++) {
+          var a0 = scoreChunks[c0];
+          for (var i0 = 0; i0 < a0.length; i0++) sample.push(a0[i0]);
+        }
+      } else {
+        // Deterministic reservoir-like stratified selection using prime stride
+        var kRatio = maxSample / total;
+        var acc = 0;
+        for (var c2 = 0; c2 < scoreChunks.length; c2++) {
+          var arr = scoreChunks[c2];
+          for (var i = 0; i < arr.length; i++) {
+            acc += kRatio;
+            if (acc >= 1.0) {
+              acc -= 1.0;
+              sample.push(arr[i]);
+            }
+          }
+        }
+      }
+      sample.sort(function (a, b) { return a - b; });
+      var n = sample.length;
+      return probs.map(function (p) {
+        var idx = Math.floor(clamp(p, 0, 1) * (n - 1));
+        return sample[idx];
+      });
+    }
+
+    // Computes VaR, CVaR (Expected Shortfall), mean, std, skewness, excess kurtosis
+    function computeRiskMetrics(scoreChunks, avgMaxDrawdown) {
+      var total = 0;
+      var mean = 0;
+      var m2 = 0;
+      var m3 = 0;
+      var m4 = 0;
+      var n = 0;
+      for (var c = 0; c < scoreChunks.length; c++) {
+        var arr = scoreChunks[c];
+        total += arr.length;
+        for (var i = 0; i < arr.length; i++) {
+          var x = arr[i];
+          n++;
+          var delta = x - mean;
+          var deltaN = delta / n;
+          var deltaN2 = deltaN * deltaN;
+          var term1 = delta * deltaN * (n - 1);
+          mean += deltaN;
+          m4 += term1 * deltaN2 * (n * n - 3 * n + 3) + 6 * deltaN2 * m2 - 4 * deltaN * m3;
+          m3 += term1 * deltaN * (n - 2) - 3 * deltaN * m2;
+          m2 += term1;
+        }
+      }
+      var qs = estimateQuantiles(scoreChunks, [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]);
+      var var95 = qs[0];
+      var var90 = qs[1];
+      var tail95Sum = 0, tail95Cnt = 0;
+      var tail90Sum = 0, tail90Cnt = 0;
+      for (var c2 = 0; c2 < scoreChunks.length; c2++) {
+        var arr2 = scoreChunks[c2];
+        for (var j = 0; j < arr2.length; j++) {
+          var v = arr2[j];
+          if (v <= var90) { tail90Sum += v; tail90Cnt++; }
+          if (v <= var95) { tail95Sum += v; tail95Cnt++; }
+        }
+      }
+      var variance = n > 0 ? (m2 / n) : 0;
+      var std = Math.sqrt(Math.max(1e-12, variance));
+      var skew = variance > 1e-12 ? (Math.sqrt(n) * m3) / Math.pow(m2, 1.5) : 0;
+      var kurt = variance > 1e-12 ? (n * m4) / (m2 * m2) - 3.0 : 0;
+      return {
+        mean: Number(mean.toFixed(4)),
+        std: Number(std.toFixed(4)),
+        skewness: Number(skew.toFixed(3)),
+        excessKurtosis: Number(kurt.toFixed(3)),
+        var95: Number(var95.toFixed(4)),
+        cvar95: Number((tail95Cnt > 0 ? tail95Sum / tail95Cnt : var95).toFixed(4)),
+        var90: Number(var90.toFixed(4)),
+        cvar90: Number((tail90Cnt > 0 ? tail90Sum / tail90Cnt : var90).toFixed(4)),
+        p25: Number(qs[2].toFixed(4)),
+        p75: Number(qs[4].toFixed(4)),
+        p95: Number(qs[6].toFixed(4)),
+        avgMaxDrawdown: avgMaxDrawdown !== undefined ? avgMaxDrawdown : null,
+        totalRuns: total
+      };
+    }
+
+    function scoreCandidateTrajectory(latent, schedule, trialSeed, moments, opts) {
+      var o = opts || {};
+      var initSt = (Array.isArray(o.initialState) && o.initialState.length === 4) ? o.initialState : [0, 0, 0, 0];
+      var initMacro = (o.initialMacroIdx === 0 || o.initialMacroIdx === 1 || o.initialMacroIdx === 2) ? o.initialMacroIdx : 1;
+      var prngKind = o.prng || 'mulberry32';
+      var useAntithetic = Boolean(o.useAntithetic);
+      var intervention = o.intervention || null;
+      var pairSeed = o.pairSeed !== undefined ? o.pairSeed : trialSeed;
+      var signFlip = (useAntithetic && o.signFlip === -1) ? -1 : 1;
+
+      var rng = makeTrialRng(pairSeed >>> 0, prngKind);
+      var normal = rngApi.createNormal(rng, signFlip);
+      var state = [initSt[0], initSt[1], initSt[2], initSt[3]];
+      var macroIdx = initMacro;
+      var pCount = schedule.periodCount;
+      var durations = schedule.periodDurations;
+      var pTrans = schedule.periodTransitions || buildPeriodTransitions(durations);
+      var sub = schedule.substepsPerPeriod;
+      var zDistSum = 0;
+      var shockEnergy = 0;
+      var shockCount = 0;
+
+      for (var p = 0; p < pCount; p++) {
+        macroIdx = nextMacroRegime(macroIdx, rng, pTrans[p]);
+        var dtYears = (durations[p] / 365.25) / sub;
+        for (var s = 0; s < sub; s++) {
+          var info = stepState4D(state, latent, dtYears, rng, normal, macroIdx, intervention);
+          if (info.shockMag !== 0) {
+            shockCount++;
+            shockEnergy += info.shockMag * info.shockMag;
+          }
+        }
+        var base = p * 4;
+        for (var a = 0; a < 4; a++) {
+          var z = (state[a] - moments.mean[base + a]) / moments.std[base + a];
+          zDistSum += AXIS_W[a] * z * z;
+        }
+      }
+
+      var avgZSq = zDistSum / Math.max(1, pCount);
+      var shockExcess = Math.max(0, shockCount - moments.avgShockCount);
+      var shockPenalty = 0.25 * (shockEnergy / Math.max(1, schedule.totalYears)) + 0.08 * shockExcess * shockExcess;
+      var objectiveJ = avgZSq + shockPenalty;
+      var plausibilityScore = Number((100 * Math.exp(-0.55 * objectiveJ)).toFixed(1));
+      var finalScore = compositeScore(state);
+
+      return {
+        seed: pairSeed >>> 0,
+        trialSeed: trialSeed >>> 0,
+        signFlip: signFlip,
+        finalScore: finalScore,
+        avgZSq: avgZSq,
+        avgZDeviation: Number(Math.sqrt(avgZSq).toFixed(3)),
+        shockCount: shockCount,
+        shockPenalty: Number(shockPenalty.toFixed(3)),
+        objectiveJ: objectiveJ,
+        plausibilityScore: plausibilityScore
+      };
+    }
+
+    // Single-pass multi-band index collector (replaces 4 separate scans of 1M Float32Array)
+    function collectBandsIndices(scoreChunks, bandDefs) {
+      var hits = bandDefs.map(function () { return []; });
+      var g = 0;
+      for (var c = 0; c < scoreChunks.length; c++) {
+        var arr = scoreChunks[c];
+        for (var i = 0; i < arr.length; i++, g++) {
+          var v = arr[i];
+          for (var b = 0; b < bandDefs.length; b++) {
+            var bd = bandDefs[b];
+            if (v >= bd.lo && v <= bd.hi) hits[b].push(g);
+          }
+        }
+      }
+      return hits.map(function (list, b) {
+        var maxCount = bandDefs[b].maxCount;
+        if (list.length <= maxCount) return list;
+        var sampled = [];
+        var stride = list.length / maxCount;
+        for (var k = 0; k < maxCount; k++) sampled.push(list[Math.floor(k * stride)]);
+        return sampled;
+      });
+    }
+
+    function pickBestFromIndices(indices, latent, schedule, masterSeed, moments, simOpts) {
+      if (!indices || !indices.length) return null;
+      var useAntithetic = Boolean(simOpts && simOpts.useAntithetic);
+      var best = null;
+      var bestIdx = indices[0];
+      for (var i = 0; i < indices.length; i++) {
+        var gIdx = indices[i];
+        var baseGlobal = useAntithetic ? (gIdx & ~1) : gIdx;
+        var signFlip = (useAntithetic && (gIdx & 1) === 1) ? -1 : 1;
+        var pairSeed = rngApi.mixSeed(masterSeed, baseGlobal);
+        var tSeed = rngApi.mixSeed(masterSeed, gIdx);
+        var res = scoreCandidateTrajectory(latent, schedule, tSeed, moments, Object.assign({}, simOpts, {
+          pairSeed: pairSeed,
+          signFlip: signFlip
+        }));
+        if (!best || res.objectiveJ < best.objectiveJ) {
+          best = res;
+          bestIdx = gIdx;
+        }
+      }
+      return { globalIndex: bestIdx, candidatePoolSize: indices.length, stats: best };
+    }
+
+    function reintegrateWorldline(latent, horizonSpec, worldlineSeed, overrideSubsteps, opts) {
+      var o = opts || {};
+      var initSt = (Array.isArray(o.initialState) && o.initialState.length === 4) ? o.initialState : [0, 0, 0, 0];
+      var initMacro = (o.initialMacroIdx === 0 || o.initialMacroIdx === 1 || o.initialMacroIdx === 2) ? o.initialMacroIdx : 1;
+      var prngKind = o.prng || 'mulberry32';
+      var signFlip = o.signFlip === -1 ? -1 : 1;
+      var intervention = o.intervention || null;
+
+      var schedule = buildStepSchedule(horizonSpec, overrideSubsteps);
+      var rng = makeTrialRng(worldlineSeed >>> 0, prngKind);
+      var normal = rngApi.createNormal(rng, signFlip);
+      var state = [initSt[0], initSt[1], initSt[2], initSt[3]];
+      var macroIdx = initMacro;
+      var timeline = [];
+      var totalShocks = 0;
+
+      for (var p = 0; p < horizonSpec.periods.length; p++) {
+        var period = horizonSpec.periods[p];
+        var before = [state[0], state[1], state[2], state[3]];
+        macroIdx = nextMacroRegime(macroIdx, rng, schedule.periodTransitions[p]);
+        var dtYears = (schedule.periodDurations[p] / 365.25) / schedule.substepsPerPeriod;
+        var strongestShockAxis = -1;
+        var strongestShockMag = 0;
+        var periodShocks = 0;
+
+        for (var s = 0; s < schedule.substepsPerPeriod; s++) {
+          var stepInfo = stepState4D(state, latent, dtYears, rng, normal, macroIdx, intervention);
+          if (stepInfo.shockMag !== 0) periodShocks++;
+          if (Math.abs(stepInfo.shockMag) > Math.abs(strongestShockMag)) {
+            strongestShockMag = stepInfo.shockMag;
+            strongestShockAxis = stepInfo.shockAxis;
+          }
+        }
+        totalShocks += periodShocks;
+
+        var deltas = [
+          Number((state[0] - before[0]).toFixed(4)),
+          Number((state[1] - before[1]).toFixed(4)),
+          Number((state[2] - before[2]).toFixed(4)),
+          Number((state[3] - before[3]).toFixed(4))
+        ];
+
+        var dominantIdx = 0;
+        var bestAbs = Math.abs(deltas[0]);
+        for (var a = 1; a < 4; a++) {
+          if (Math.abs(deltas[a]) > bestAbs) {
+            bestAbs = Math.abs(deltas[a]);
+            dominantIdx = a;
+          }
+        }
+        if (strongestShockAxis >= 0 && Math.abs(strongestShockMag) > 0.30) {
+          dominantIdx = strongestShockAxis;
+        }
+
+        var domDelta = deltas[dominantIdx];
+        var tone = domDelta >= 0.11 ? 'pos' : (domDelta <= -0.11 ? 'neg' : 'neu');
+        var intensity = clamp(Math.max(bestAbs, Math.abs(strongestShockMag)), 0, 3.0);
+        var severity = (Math.abs(strongestShockMag) >= 0.55 || intensity >= 0.65)
+          ? 3
+          : (intensity >= 0.28 ? 2 : 1);
+
+        var macroInfo = MACRO[macroIdx] || MACRO[1];
+        timeline.push({
+          index: period.index,
+          resolution: period.resolution,
+          startDate: period.startDate,
+          endDate: period.endDate,
+          durationDays: period.durationDays,
+          macroIndex: macroIdx,
+          macroId: macroInfo.id,
+          macroLabel: macroInfo.label,
+          values: [
+            Number(state[0].toFixed(4)),
+            Number(state[1].toFixed(4)),
+            Number(state[2].toFixed(4)),
+            Number(state[3].toFixed(4))
+          ],
+          deltas: deltas,
+          composite: Number(compositeScore(state).toFixed(4)),
+          dominantAxisIndex: dominantIdx,
+          dominantDelta: domDelta,
+          shockAxisIndex: strongestShockAxis,
+          shockMagnitude: Number(strongestShockMag.toFixed(4)),
+          shockCount: periodShocks,
+          tone: tone,
+          intensity: Number(intensity.toFixed(3)),
+          severity: severity
+        });
+      }
+
+      return {
+        worldlineSeed: worldlineSeed >>> 0,
+        signFlip: signFlip,
+        finalScore: Number(compositeScore(state).toFixed(4)),
+        totalShocks: totalShocks,
+        totalSteps: schedule.totalSteps,
+        timeline: timeline
+      };
+    }
+
+    function selectRepresentativeWorldline(latent, horizonSpec, masterSeed, scoreChunks, histogram, moments, opts) {
+      var o = opts || {};
+      var mode = o.selectionMode || 'most_realistic';
+      var candLimit = o.candidateLimit || 1200;
+      var schedule = buildStepSchedule(horizonSpec, o.substepsPerPeriod);
+      var simOpts = {
+        initialState: o.initialState,
+        initialMacroIdx: o.initialMacroIdx,
+        prng: o.prng || 'mulberry32',
+        useAntithetic: Boolean(o.useAntithetic),
+        intervention: o.intervention || null
+      };
+
+      var qProbs = [0.07, 0.10, 0.13, 0.47, 0.50, 0.53, 0.87, 0.90, 0.93];
+      var qs = estimateQuantiles(scoreChunks, qProbs);
+      var q10 = qs[1], q50 = qs[4], q90 = qs[7];
+
+      // Single pass collects candidate indices for mode + p10 + p50 + p90 simultaneously!
+      var bandDefs = [
+        { lo: histogram.modeLo, hi: histogram.modeHi, maxCount: candLimit },
+        { lo: qs[0], hi: qs[2], maxCount: mode === 'p10' ? Math.min(600, candLimit) : 120 },
+        { lo: qs[3], hi: qs[5], maxCount: mode === 'median' ? Math.min(800, candLimit) : 120 },
+        { lo: qs[6], hi: qs[8], maxCount: mode === 'p90' ? Math.min(600, candLimit) : 120 }
+      ];
+      var bands = collectBandsIndices(scoreChunks, bandDefs);
+
+      var selected = null;
+      var bandLabel = '';
+
+      if (mode === 'random') {
+        var rIdx = Math.floor(rngApi.mulberry32(masterSeed ^ 0x27d4eb2f)() * histogram.total);
+        var baseG = simOpts.useAntithetic ? (rIdx & ~1) : rIdx;
+        var sFlip = (simOpts.useAntithetic && (rIdx & 1) === 1) ? -1 : 1;
+        var pSeed = rngApi.mixSeed(masterSeed, baseG);
+        selected = {
+          globalIndex: rIdx,
+          candidatePoolSize: 1,
+          stats: scoreCandidateTrajectory(latent, schedule, rngApi.mixSeed(masterSeed, rIdx), moments, Object.assign({}, simOpts, {
+            pairSeed: pSeed, signFlip: sFlip
+          }))
+        };
+        bandLabel = '무작위 1개 (기존 방식)';
+      } else if (mode === 'median') {
+        selected = pickBestFromIndices(bands[2], latent, schedule, masterSeed, moments, simOpts);
+        bandLabel = 'P47~P53 중앙 구간 내 최소 편차';
+      } else if (mode === 'p90') {
+        selected = pickBestFromIndices(bands[3], latent, schedule, masterSeed, moments, simOpts);
+        bandLabel = 'P87~P93 상방 구간 내 최소 편차';
+      } else if (mode === 'p10') {
+        selected = pickBestFromIndices(bands[1], latent, schedule, masterSeed, moments, simOpts);
+        bandLabel = 'P07~P13 하방 구간 내 최소 편차';
+      } else {
+        mode = 'most_realistic';
+        selected = pickBestFromIndices(bands[0], latent, schedule, masterSeed, moments, simOpts);
+        bandLabel = '최빈 밀도 구간(상위 ' + histogram.modeDensityPct + '% 집중) 내 전 기간 중심·저충격 대표 경로';
+      }
+
+      if (!selected) {
+        var fallbackSeed = rngApi.mixSeed(masterSeed, 0);
+        selected = {
+          globalIndex: 0,
+          candidatePoolSize: 1,
+          stats: scoreCandidateTrajectory(latent, schedule, fallbackSeed, moments, Object.assign({}, simOpts, {
+            pairSeed: fallbackSeed, signFlip: 1
+          }))
+        };
+      }
+
+      var mcScore = selected.stats.finalScore;
+      var worldline = reintegrateWorldline(latent, horizonSpec, selected.stats.seed, schedule.substepsPerPeriod, Object.assign({}, simOpts, {
+        signFlip: selected.stats.signFlip
+      }));
+      var rank = computeExactRank(scoreChunks, mcScore);
+
+      var p10Pick = mode === 'p10' ? selected : pickBestFromIndices(bands[1].slice(0, 120), latent, schedule, masterSeed, moments, simOpts);
+      var p50Pick = mode === 'median' ? selected : pickBestFromIndices(bands[2].slice(0, 120), latent, schedule, masterSeed, moments, simOpts);
+      var p90Pick = mode === 'p90' ? selected : pickBestFromIndices(bands[3].slice(0, 120), latent, schedule, masterSeed, moments, simOpts);
+
+      return {
+        selectionMode: mode,
+        bandLabel: bandLabel,
+        targetGlobalIndex: selected.globalIndex,
+        worldlineSeed: selected.stats.seed,
+        signFlip: selected.stats.signFlip,
+        chosenScore: mcScore,
+        rank: rank,
+        worldline: worldline,
+        quantiles: { p10: Number(q10.toFixed(4)), p50: Number(q50.toFixed(4)), p90: Number(q90.toFixed(4)) },
+        scenarioSeeds: {
+          p10: p10Pick ? { seed: p10Pick.stats.seed, signFlip: p10Pick.stats.signFlip, score: Number(p10Pick.stats.finalScore.toFixed(4)), plausibility: p10Pick.stats.plausibilityScore } : null,
+          p50: p50Pick ? { seed: p50Pick.stats.seed, signFlip: p50Pick.stats.signFlip, score: Number(p50Pick.stats.finalScore.toFixed(4)), plausibility: p50Pick.stats.plausibilityScore } : null,
+          p90: p90Pick ? { seed: p90Pick.stats.seed, signFlip: p90Pick.stats.signFlip, score: Number(p90Pick.stats.finalScore.toFixed(4)), plausibility: p90Pick.stats.plausibilityScore } : null
+        },
+        selectionReport: {
+          mode: mode,
+          bandLabel: bandLabel,
+          candidatePoolSize: selected.candidatePoolSize,
+          plausibilityScore: selected.stats.plausibilityScore,
+          avgZDeviation: selected.stats.avgZDeviation,
+          selectedShockCount: selected.stats.shockCount,
+          avgShockCount: Number(moments.avgShockCount.toFixed(2)),
+          shockPenalty: selected.stats.shockPenalty,
+          modeDensityPct: histogram.modeDensityPct,
+          modeCenter: Number(histogram.modeCenter.toFixed(4)),
+          scoreConsistencyDelta: Number(Math.abs(worldline.finalScore - mcScore).toFixed(6)),
+          prng: simOpts.prng,
+          useAntithetic: simOpts.useAntithetic
+        }
+      };
+    }
+
+    function runChunked(latent, horizonSpec, opts, onProgress, onDone, abortState) {
+      var o = opts || {};
+      var totalRuns = Math.max(1000, Math.round(o.totalRuns || 1000000));
+      var chunkSize = Math.max(1000, Math.round(o.chunkSize || 40000));
+      var masterSeed = (o.masterSeed >>> 0) || rngApi.getCryptoSeed();
+      var schedule = buildStepSchedule(horizonSpec, o.substepsPerPeriod);
+      var pCount = schedule.periodCount;
+
+      var scores = new Float32Array(totalRuns);
+      var partList = [];
+      var fanChunks = [];
+      var done = 0;
+      var localCancelled = false;
+      var fanStride = Math.max(1, Math.floor(totalRuns / 2000));
+
+      function isAborted() {
+        return localCancelled || Boolean(abortState && abortState.aborted);
+      }
+
+      function tick() {
+        if (isAborted()) return;
+        var batch = Math.min(chunkSize, totalRuns - done);
+        var part = runRangeSync(latent, schedule, done, batch, masterSeed, -1, {
+          initialState: o.initialState,
+          initialMacroIdx: o.initialMacroIdx,
+          prng: o.prng,
+          useAntithetic: o.useAntithetic,
+          intervention: o.intervention,
+          fanSampleStride: fanStride
+        });
+        scores.set(part.scores, done);
+        partList.push({
+          count: part.count,
+          meanAxis: part.meanAxis,
+          m2Axis: part.m2Axis,
+          macroCounts: part.macroCounts,
+          shockSum: part.shockSum,
+          drawdownSum: part.drawdownSum
+        });
+        if (part.fanCount > 0) fanChunks.push(part.fanComposites);
+        done += batch;
+        if (typeof onProgress === 'function') onProgress(done, totalRuns);
+        if (done < totalRuns) {
+          setTimeout(tick, 0);
+        } else {
+          if (isAborted()) return;
+          var histogram = computeHistogram([scores], o.histBins || 40);
+          var moments = mergeWelfordMoments(partList, totalRuns, pCount);
+          var fanChart = computeFanChart(fanChunks, pCount);
+          var riskMetrics = computeRiskMetrics([scores], moments.avgMaxDrawdown);
+          var sel = selectRepresentativeWorldline(latent, horizonSpec, masterSeed, [scores], histogram, moments, {
+            selectionMode: o.selectionMode || 'most_realistic',
+            candidateLimit: o.candidateLimit || 1200,
+            substepsPerPeriod: schedule.substepsPerPeriod,
+            initialState: o.initialState,
+            initialMacroIdx: o.initialMacroIdx,
+            prng: o.prng,
+            useAntithetic: o.useAntithetic,
+            intervention: o.intervention
+          });
+          onDone({
+            masterSeed: masterSeed,
+            targetGlobalIndex: sel.targetGlobalIndex,
+            worldlineSeed: sel.worldlineSeed,
+            signFlip: sel.signFlip,
+            chosenScore: sel.chosenScore,
+            rank: sel.rank,
+            histogram: histogram,
+            worldline: sel.worldline,
+            quantiles: sel.quantiles,
+            fanChart: fanChart,
+            riskMetrics: riskMetrics,
+            macroOccupancyPct: moments.macroOccupancyPct,
+            scenarioSeeds: sel.scenarioSeeds,
+            selectionReport: sel.selectionReport,
+            mode: 'main-thread'
+          });
+        }
+      }
+
+      setTimeout(tick, 0);
+      return function cancel() { localCancelled = true; };
+    }
+
+    function runFastComparison(latent, horizonSpec, masterSeed, runs, opts) {
+      var o = opts || {};
+      var total = Math.max(1000, Math.min(100000, Math.round(runs || 10000)));
+      var schedule = buildStepSchedule(horizonSpec, o.substepsPerPeriod);
+      var part = runRangeSync(latent, schedule, 0, total, masterSeed >>> 0, -1, {
+        initialState: o.initialState,
+        initialMacroIdx: o.initialMacroIdx,
+        prng: o.prng,
+        useAntithetic: o.useAntithetic,
+        intervention: o.intervention,
+        fanSampleStride: Math.max(1, Math.floor(total / 1000))
+      });
+      var moments = mergeWelfordMoments([part], total, schedule.periodCount);
+      var risk = computeRiskMetrics([part.scores], moments.avgMaxDrawdown);
+      var fan = computeFanChart([part.fanComposites], schedule.periodCount);
+      var qs = estimateQuantiles([part.scores], [0.10, 0.50, 0.90]);
+      return {
+        totalRuns: total,
+        quantiles: { p10: Number(qs[0].toFixed(4)), p50: Number(qs[1].toFixed(4)), p90: Number(qs[2].toFixed(4)) },
+        riskMetrics: risk,
+        macroOccupancyPct: moments.macroOccupancyPct,
+        fanChart: fan
+      };
+    }
+
+    return {
+      computeTransitionMatrix: computeTransitionMatrix,
+      buildPeriodTransitions: buildPeriodTransitions,
+      computeHorizonSpec: computeHorizonSpec,
+      buildStepSchedule: buildStepSchedule,
+      nextMacroRegime: nextMacroRegime,
+      stepState4D: stepState4D,
+      compositeScore: compositeScore,
+      runRangeSync: runRangeSync,
+      mergeWelfordMoments: mergeWelfordMoments,
+      computeFanChart: computeFanChart,
+      computeExactRank: computeExactRank,
+      computeHistogram: computeHistogram,
+      estimateQuantiles: estimateQuantiles,
+      computeRiskMetrics: computeRiskMetrics,
+      scoreCandidateTrajectory: scoreCandidateTrajectory,
+      selectRepresentativeWorldline: selectRepresentativeWorldline,
+      reintegrateWorldline: reintegrateWorldline,
+      runChunked: runChunked,
+      runFastComparison: runFastComparison
+    };
+  }
+
+  var api = createEngineModule(PFS.rng, PFS.config);
+  api.factory = createEngineModule;
+  PFS.engine = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* ../src/infra/08-storage.js */
+(function (root) {
+  'use strict';
+
+  var PFS = root.PFS = root.PFS || {};
+
+  var HISTORY_KEY = 'pfs_history_v4';
+  var PRED_KEY = 'pfs_predictions_v4';
+  var BOOKMARK_KEY = 'pfs_bookmarks_v4';
+  var PACKS_KEY = 'pfs_custom_packs_v4';
+  var LEGACY_HIST_KEYS = ['pfs_history_v3', 'pfs_history_v2'];
+  var LEGACY_PRED_KEYS = ['pfs_predictions_v3'];
+  var MAX_RECORDS = 50;
+  var MAX_PRED_RUNS = 20;
+  var MAX_BOOKMARKS = 15;
+
+  function canUseStorage() {
+    try {
+      var k = '__pfs_test__';
+      root.localStorage.setItem(k, '1');
+      root.localStorage.removeItem(k);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function safeSetJSON(key, value) {
+    if (!canUseStorage()) return false;
+    try {
+      root.localStorage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch (_) {
+      // Retry after trimming oldest half if quota exceeded
+      try {
+        if (Array.isArray(value) && value.length > 4) {
+          root.localStorage.setItem(key, JSON.stringify(value.slice(0, Math.ceil(value.length / 2))));
+          return true;
+        }
+      } catch (__) {}
+      return false;
+    }
+  }
+
+  function readArrayWithMigration(key, legacyKeys) {
+    if (!canUseStorage()) return [];
+    try {
+      var raw = root.localStorage.getItem(key);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+      if (Array.isArray(legacyKeys)) {
+        for (var i = 0; i < legacyKeys.length; i++) {
+          var lraw = root.localStorage.getItem(legacyKeys[i]);
+          if (lraw) {
+            var lp = JSON.parse(lraw);
+            if (Array.isArray(lp) && lp.length) {
+              safeSetJSON(key, lp);
+              return lp;
+            }
+          }
+        }
+      }
+      return [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function loadHistory() { return readArrayWithMigration(HISTORY_KEY, LEGACY_HIST_KEYS); }
+
+  function saveRun(entry) {
+    var list = loadHistory();
+    var rec = {
+      id: 'run_' + Date.now() + '_' + Math.floor(Math.random() * 10000),
+      createdAt: new Date().toISOString(),
+      worldlineSeed: entry.worldlineSeed,
+      masterSeed: entry.masterSeed,
+      totalRuns: entry.totalRuns,
+      horizonDays: entry.horizonDays,
+      selectionMode: entry.selectionMode || 'most_realistic',
+      plausibilityScore: entry.plausibilityScore !== undefined ? entry.plausibilityScore : null,
+      modeDensityPct: entry.modeDensityPct !== undefined ? entry.modeDensityPct : null,
+      quantiles: entry.quantiles || null,
+      riskMetrics: entry.riskMetrics || null,
+      rank: entry.rank,
+      summaryText: String(entry.summaryText || '').slice(0, 300)
+    };
+    list.unshift(rec);
+    if (list.length > MAX_RECORDS) list = list.slice(0, MAX_RECORDS);
+    return safeSetJSON(HISTORY_KEY, list) ? rec.id : null;
+  }
+
+  function clearHistory() {
+    if (!canUseStorage()) return false;
+    try { root.localStorage.removeItem(HISTORY_KEY); return true; } catch (_) { return false; }
+  }
+
+  function loadPredictions() { return readArrayWithMigration(PRED_KEY, LEGACY_PRED_KEYS); }
+
+  function savePredictionSet(runId, endDateIso, cohortItems) {
+    if (!Array.isArray(cohortItems) || !cohortItems.length) return false;
+    var list = loadPredictions();
+    list.unshift({
+      runId: runId || ('run_' + Date.now()),
+      createdAt: new Date().toISOString(),
+      endDateIso: endDateIso || null,
+      items: cohortItems.map(function (it) {
+        return {
+          eventId: it.id,
+          label: it.label || it.id,
+          axis: it.axis,
+          predictedProb: Number(it.probability),
+          occurred: null
+        };
+      })
+    });
+    if (list.length > MAX_PRED_RUNS) list = list.slice(0, MAX_PRED_RUNS);
+    return safeSetJSON(PRED_KEY, list);
+  }
+
+  function resolvePrediction(runId, eventId, occurredBool) {
+    var list = loadPredictions();
+    var updated = false;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].runId !== runId) continue;
+      for (var j = 0; j < list[i].items.length; j++) {
+        if (list[i].items[j].eventId === eventId) {
+          list[i].items[j].occurred = Boolean(occurredBool);
+          updated = true;
+          break;
+        }
+      }
+    }
+    if (!updated) return false;
+    return safeSetJSON(PRED_KEY, list);
+  }
+
+  function flattenResolvedPredictions() {
+    var runs = loadPredictions();
+    var out = [];
+    for (var i = 0; i < runs.length; i++) {
+      var items = runs[i].items || [];
+      for (var j = 0; j < items.length; j++) {
+        if (typeof items[j].occurred === 'boolean') {
+          out.push({ predictedProb: items[j].predictedProb, occurred: items[j].occurred });
+        }
+      }
+    }
+    return out;
+  }
+
+  function loadBookmarks() { return readArrayWithMigration(BOOKMARK_KEY, []); }
+  function saveBookmark(bm) {
+    var list = loadBookmarks();
+    list.unshift({
+      id: 'bm_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      createdAt: new Date().toISOString(),
+      name: String(bm.name || '시나리오').slice(0, 60),
+      worldlineSeed: bm.worldlineSeed,
+      masterSeed: bm.masterSeed,
+      chosenScore: bm.chosenScore,
+      plausibilityScore: bm.plausibilityScore,
+      interventionId: bm.interventionId || 'none',
+      quantiles: bm.quantiles || null,
+      riskMetrics: bm.riskMetrics || null
+    });
+    if (list.length > MAX_BOOKMARKS) list = list.slice(0, MAX_BOOKMARKS);
+    return safeSetJSON(BOOKMARK_KEY, list);
+  }
+  function deleteBookmark(bmId) {
+    var list = loadBookmarks().filter(function (b) { return b.id !== bmId; });
+    return safeSetJSON(BOOKMARK_KEY, list);
+  }
+
+  function loadCustomPacks() { return readArrayWithMigration(PACKS_KEY, []); }
+  function saveCustomPack(packObj) {
+    if (!packObj || !packObj.name || !Array.isArray(packObj.events)) return false;
+    var list = loadCustomPacks().filter(function (p) { return p.name !== packObj.name; });
+    list.unshift(packObj);
+    return safeSetJSON(PACKS_KEY, list.slice(0, 12));
+  }
+  function deleteCustomPack(name) {
+    return safeSetJSON(PACKS_KEY, loadCustomPacks().filter(function (p) { return p.name !== name; }));
+  }
+
+  function exportBackupJSON() {
+    return {
+      schema: 'pfs-backup-v4',
+      exportedAt: new Date().toISOString(),
+      history: loadHistory(),
+      predictions: loadPredictions(),
+      bookmarks: loadBookmarks(),
+      customPacks: loadCustomPacks()
+    };
+  }
+
+  function importBackupJSON(rawText, mode) {
+    var parsed;
+    try { parsed = typeof rawText === 'string' ? JSON.parse(rawText) : rawText; }
+    catch (_) { return { ok: false, error: 'JSON 파싱 실패' }; }
+    if (!parsed || typeof parsed !== 'object') return { ok: false, error: '유효하지 않은 백업 객체' };
+    var merge = mode !== 'replace';
+
+    function mergeByKey(cur, inc, keyFn, maxLen) {
+      if (!merge) return inc.slice(0, maxLen);
+      var seen = {};
+      var out = [];
+      cur.concat(inc).forEach(function (item) {
+        if (!item || typeof item !== 'object') return;
+        var k = keyFn(item);
+        if (seen[k]) return;
+        seen[k] = true;
+        out.push(item);
+      });
+      return out.slice(0, maxLen);
+    }
+
+    var counts = { history: 0, predictions: 0, bookmarks: 0, customPacks: 0 };
+    if (Array.isArray(parsed.history)) {
+      var h = mergeByKey(loadHistory(), parsed.history, function (x) { return x.id || x.createdAt; }, MAX_RECORDS);
+      safeSetJSON(HISTORY_KEY, h); counts.history = h.length;
+    }
+    if (Array.isArray(parsed.predictions)) {
+      var p = mergeByKey(loadPredictions(), parsed.predictions, function (x) { return x.runId; }, MAX_PRED_RUNS);
+      safeSetJSON(PRED_KEY, p); counts.predictions = p.length;
+    }
+    if (Array.isArray(parsed.bookmarks)) {
+      var b = mergeByKey(loadBookmarks(), parsed.bookmarks, function (x) { return x.id; }, MAX_BOOKMARKS);
+      safeSetJSON(BOOKMARK_KEY, b); counts.bookmarks = b.length;
+    }
+    if (Array.isArray(parsed.customPacks)) {
+      var c = mergeByKey(loadCustomPacks(), parsed.customPacks, function (x) { return x.name; }, 12);
+      safeSetJSON(PACKS_KEY, c); counts.customPacks = c.length;
+    }
+    return { ok: true, counts: counts };
+  }
+
+  function downloadBlob(blob, filename) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 100);
+  }
+
+  function downloadJSON(dataObj, filename) {
+    downloadBlob(new Blob([JSON.stringify(dataObj, null, 2)], { type: 'application/json;charset=utf-8' }), filename || 'future_log_v4.json');
+  }
+
+  function downloadText(text, filename) {
+    downloadBlob(new Blob([String(text || '')], { type: 'text/plain;charset=utf-8' }), filename || 'future_events_v4.txt');
+  }
+
+  // Formula-injection hardened CSV cell escaping (Excel/Calc safe)
+  function escapeCsvCell(val) {
+    var s = String(val === undefined || val === null ? '' : val);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+
+  function downloadEventsCSV(events, filename) {
+    var header = ['인스턴스ID', '날짜', '영역', '성향', '중요도', '거시국면', '연간기저율(%)', '팩', '인과선행', '사건내용'];
+    var lines = [header.map(escapeCsvCell).join(',')];
+    for (var i = 0; i < events.length; i++) {
+      var ev = events[i];
+      var probPct = ev.annualProb !== undefined ? (ev.annualProb * 100).toFixed(1) : '';
+      lines.push([
+        ev.instanceId || ev.id || '', ev.date || '', ev.axisLabel || '', ev.tone || '',
+        ev.severity || '', ev.macroLabel || '', probPct, ev.pack || 'core',
+        ev.causalFrom || '', ev.text || ''
+      ].map(escapeCsvCell).join(','));
+    }
+    var csv = '\ufeff' + lines.join('\r\n');
+    downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), filename || 'future_events_v4.csv');
+  }
+
+  function copyText(text) {
+    if (root.navigator && root.navigator.clipboard && typeof root.navigator.clipboard.writeText === 'function') {
+      return root.navigator.clipboard.writeText(String(text || '')).then(function () { return true; }).catch(function () {
+        return fallbackCopy(text);
+      });
+    }
+    return Promise.resolve(fallbackCopy(text));
+  }
+
+  function fallbackCopy(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = String(text || '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return Boolean(ok);
+    } catch (_) { return false; }
+  }
+
+  PFS.storage = Object.freeze({
+    HISTORY_KEY: HISTORY_KEY,
+    PRED_KEY: PRED_KEY,
+    BOOKMARK_KEY: BOOKMARK_KEY,
+    PACKS_KEY: PACKS_KEY,
+    loadHistory: loadHistory,
+    saveRun: saveRun,
+    clearHistory: clearHistory,
+    loadPredictions: loadPredictions,
+    savePredictionSet: savePredictionSet,
+    resolvePrediction: resolvePrediction,
+    flattenResolvedPredictions: flattenResolvedPredictions,
+    loadBookmarks: loadBookmarks,
+    saveBookmark: saveBookmark,
+    deleteBookmark: deleteBookmark,
+    loadCustomPacks: loadCustomPacks,
+    saveCustomPack: saveCustomPack,
+    deleteCustomPack: deleteCustomPack,
+    exportBackupJSON: exportBackupJSON,
+    importBackupJSON: importBackupJSON,
+    escapeCsvCell: escapeCsvCell,
+    downloadJSON: downloadJSON,
+    downloadText: downloadText,
+    downloadEventsCSV: downloadEventsCSV,
+    copyText: copyText
+  });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var NAMES = ['일·학업', '재정', '관계', '건강'];
+  var REG = ['확장', '보합', '둔화'];
+  var PAIRS = [[0,1],[0,2],[0,3],[1,2],[1,3],[2,3]];
+
+  var R = PFS.config.CORR_MATRIX.map(function (r) { return r.slice(); });
+  var P = PFS.config.MACRO_TRANSITION.map(function (r) { return r.slice(); });
+
+  function renderCorrControls() {
+    var box = $('corrSliders');
+    box.innerHTML = '';
+    PAIRS.forEach(function (pair) {
+      var i = pair[0], j = pair[1];
+      var row = document.createElement('div');
+      row.className = 'slider-row';
+      row.innerHTML = '<span>' + NAMES[i] + ' ↔ ' + NAMES[j] + '</span>'
+        + '<input type="range" min="-0.85" max="0.85" step="0.02" value="' + R[i][j] + '" data-i="' + i + '" data-j="' + j + '" />'
+        + '<span id="rv_' + i + '_' + j + '">' + R[i][j].toFixed(2) + '</span>';
+      box.appendChild(row);
+    });
+    box.addEventListener('input', function (e) {
+      if (e.target.type !== 'range') return;
+      var i = Number(e.target.dataset.i), j = Number(e.target.dataset.j), v = Number(e.target.value);
+      R[i][j] = v; R[j][i] = v;
+      $('rv_' + i + '_' + j).textContent = v.toFixed(2);
+      recompute();
+    });
+  }
+
+  function renderTransControls() {
+    var html = '<table><thead><tr><th>현재 \ 다음</th><th>확장</th><th>보합</th><th>둔화</th><th>합</th></tr></thead><tbody>';
+    for (var i = 0; i < 3; i++) {
+      var s = P[i][0] + P[i][1] + P[i][2];
+      html += '<tr><th>' + REG[i] + '</th>'
+        + [0,1,2].map(function (j) { return '<td><input type="number" min="0" max="1" step="0.02" value="' + P[i][j].toFixed(2) + '" data-ti="' + i + '" data-tj="' + j + '" /></td>'; }).join('')
+        + '<td id="ts_' + i + '">' + s.toFixed(2) + '</td></tr>';
+    }
+    $('transInputs').innerHTML = html + '</tbody></table>';
+    $('transInputs').addEventListener('input', function (e) {
+      if (e.target.type !== 'number') return;
+      var i = Number(e.target.dataset.ti), j = Number(e.target.dataset.tj);
+      P[i][j] = Math.max(0, Math.min(1, Number(e.target.value) || 0));
+      var sum = P[i][0] + P[i][1] + P[i][2];
+      $('ts_' + i).textContent = sum.toFixed(2);
+      $('ts_' + i).className = Math.abs(sum - 1) < 1e-2 ? 'ok' : 'err';
+      recompute();
+    });
+  }
+
+  function matMul(A, B) {
+    var n = A.length, C = [];
+    for (var i = 0; i < n; i++) {
+      C.push(new Array(n).fill(0));
+      for (var j = 0; j < n; j++) for (var k = 0; k < n; k++) C[i][j] += A[i][k] * B[k][j];
+    }
+    return C;
+  }
+
+  function matPow(M, k) {
+    var res = [[1,0,0],[0,1,0],[0,0,1]];
+    for (var i = 0; i < k; i++) res = matMul(res, M);
+    return res;
+  }
+
+  var lastChol = null, lastQ = null;
+  function recompute() {
+    var chol = PFS.config.decomposeCholesky(R);
+    if (chol.ok) {
+      lastChol = chol.L;
+      var maxErr = 0;
+      for (var i = 0; i < 4; i++) for (var j = 0; j < 4; j++) {
+        var dot = 0; for (var k = 0; k < 4; k++) dot += chol.L[i][k] * chol.L[j][k];
+        maxErr = Math.max(maxErr, Math.abs(dot - R[i][j]));
+      }
+      $('cholStatus').innerHTML = '<span class="ok">✓ 양의 정부호(PD) 유효</span> · ||LL^T - R||∞ = ' + maxErr.toExponential(2);
+      var th = '<table><thead><tr><th>L</th><th>W</th><th>F</th><th>R</th><th>H</th></tr></thead><tbody>';
+      chol.L.forEach(function (row, rIdx) {
+        th += '<tr><th>' + NAMES[rIdx] + '</th>' + row.map(function (v) { return '<td>' + v.toFixed(4) + '</td>'; }).join('') + '</tr>';
+      });
+      $('cholTable').innerHTML = th + '</tbody></table>';
+    } else {
+      lastChol = null;
+      $('cholStatus').innerHTML = '<span class="err">✗ ' + chol.error + '</span>';
+      $('cholTable').innerHTML = '';
+    }
+
+    var pValid = PFS.config.validateTransitionMatrix(P);
+    if (!pValid.ok) {
+      lastQ = null;
+      $('ctmcStatus').innerHTML = '<span class="err">✗ ' + pValid.error + '</span>';
+      $('ctmcInfo').innerHTML = '';
+    } else {
+      var g = PFS.config.estimateGeneratorFromAnnual(P);
+      lastQ = g.Q;
+      var pi = PFS.config.computeStationaryDist(P);
+      var Pm = PFS.config.matrixExpUniformized(g.Q, 1 / 12);
+      var Py = PFS.config.matrixExpUniformized(g.Q, 1.0);
+      var Pm12 = matPow(Pm, 12);
+      var ckErr = 0;
+      for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) ckErr = Math.max(ckErr, Math.abs(Pm12[r][c] - Py[r][c]));
+      $('ctmcStatus').innerHTML = (g.validGenerator ? '<span class="ok">✓ 유효 CTMC 생성행렬(Q)</span>' : '<span class="warn">! 비대각 음수 투영 보정됨</span>')
+        + ' · CK오차 ||P_m^12 - P_y||∞ = ' + ckErr.toExponential(2);
+      var soj = [0,1,2].map(function (idx) { return g.Q[idx][idx] < -1e-6 ? (-1 / g.Q[idx][idx]).toFixed(2) + '년' : '∞'; });
+      $('ctmcInfo').innerHTML = '<table><thead><tr><th>국면</th><th>정상분포</th><th>평균 체류</th><th>Q 대각</th></tr></thead><tbody>'
+        + [0,1,2].map(function (idx) {
+          return '<tr><th>' + REG[idx] + '</th><td>' + (pi[idx]*100).toFixed(2) + '%</td><td>' + soj[idx] + '</td><td>' + g.Q[idx][idx].toFixed(4) + '</td></tr>';
+        }).join('') + '</tbody></table>';
+    }
+
+    $('snippetOut').textContent = 'var CORR_MATRIX = ' + JSON.stringify(R) + ';
+'
+      + 'var MACRO_TRANSITION = ' + JSON.stringify(P) + ';
+'
+      + (lastQ ? 'var MACRO_GENERATOR_Q = ' + JSON.stringify(lastQ) + ';' : '// 전이행렬 행 합계를 1.0으로 맞춰주세요.');
+  }
+
+  function runPreview() {
+    if (!lastChol || !lastQ) { $('previewMetrics').textContent = '유효한 PSD 상관행렬과 전이행렬이 필요합니다.'; return; }
+    var customCfg = Object.assign({}, PFS.config, { CORR_MATRIX: R, CORR_CHOLESKY: lastChol, MACRO_TRANSITION: P, MACRO_GENERATOR_Q: lastQ });
+    var eng = PFS.engine.factory(PFS.rng, customCfg);
+    var spec = eng.computeHorizonSpec(new Date(), 1825, 'year');
+    var lat = { inertia: 0.52, volatility: 0.48, momentum: 0.56, coupling: 0.50, slack: 0.55, sensitivity: 0.46, entropyHint: 0.50 };
+    var cmp = eng.runFastComparison(lat, spec, 20270101, 10000, { useAntithetic: true });
+    var bins = 36;
+    var sch = eng.buildStepSchedule(spec);
+    var part = eng.runRangeSync(lat, sch, 0, 10000, 20270101, -1, { useAntithetic: true });
+    var hist = eng.computeHistogram([part.scores], bins);
+    var maxC = 1; for (var i = 0; i < bins; i++) if (hist.bins[i] > maxC) maxC = hist.bins[i];
+    var W = 640, H = 120, pad = 16, bw = (W - pad * 2) / bins;
+    var rects = '';
+    for (var b = 0; b < bins; b++) {
+      var bh = Math.max(1, (hist.bins[b] / maxC) * (H - pad * 2));
+      rects += '<rect x="' + (pad + b * bw).toFixed(1) + '" y="' + (H - pad - bh).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="' + (b >= hist.modeBin - 1 && b <= hist.modeBin + 1 ? '#38bdf8' : '#334155') + '" />';
+    }
+    $('previewSvg').innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;background:#0f172a;border:1px solid #263449;border-radius:8px;display:block;">' + rects + '</svg>';
+    $('previewMetrics').textContent = 'P10=' + cmp.quantiles.p10 + ' · P50=' + cmp.quantiles.p50 + ' · P90=' + cmp.quantiles.p90
+      + ' · VaR95=' + cmp.riskMetrics.var95 + ' · CVaR95=' + cmp.riskMetrics.cvar95
+      + ' · 국면점유(확장/보합/둔화)=' + cmp.macroOccupancyPct.boom + '/' + cmp.macroOccupancyPct.normal + '/' + cmp.macroOccupancyPct.slowdown + '%';
+  }
+
+  $('previewBtn').addEventListener('click', runPreview);
+  $('resetBtn').addEventListener('click', function () {
+    R = PFS.config.CORR_MATRIX.map(function (r) { return r.slice(); });
+    P = PFS.config.MACRO_TRANSITION.map(function (r) { return r.slice(); });
+    renderCorrControls(); renderTransControls(); recompute();
+  });
+  $('exportBtn').addEventListener('click', function () {
+    PFS.storage.downloadJSON({ CORR_MATRIX: R, CORR_CHOLESKY: lastChol, MACRO_TRANSITION: P, MACRO_GENERATOR_Q: lastQ }, 'pfs_tuned_config_v4.json');
+  });
+
+  renderCorrControls(); renderTransControls(); recompute(); runPreview();
+})();
+</script>
+</body>
+</html>

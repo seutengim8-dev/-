@@ -43,13 +43,47 @@
       };
     }
 
-    function createNormal(rng) {
+    // 128-bit state PRNG (Small Fast Chaotic 32) for massive parallel Monte Carlo trials
+    function sfc32(seed) {
+      var s0 = seed >>> 0;
+      var a = mixSeed(s0, 0x243f6a88);
+      var b = mixSeed(s0, 0x85a308d3);
+      var c = mixSeed(s0, 0x13198a2e);
+      var d = mixSeed(s0, 0x03707344) || 1;
+      for (var warm = 0; warm < 12; warm++) {
+        var wt = (a + b) | 0;
+        a = b ^ (b >>> 9);
+        b = (c + (c << 3)) | 0;
+        c = ((c << 21) | (c >>> 11));
+        d = (d + 1) | 0;
+        wt = (wt + d) | 0;
+        c = (c + wt) | 0;
+      }
+      return function next() {
+        a |= 0; b |= 0; c |= 0; d |= 0;
+        var t = (a + b) | 0;
+        a = b ^ (b >>> 9);
+        b = (c + (c << 3)) | 0;
+        c = ((c << 21) | (c >>> 11));
+        d = (d + 1) | 0;
+        t = (t + d) | 0;
+        c = (c + t) | 0;
+        return (t >>> 0) / 4294967296;
+      };
+    }
+
+    function createPrng(seed, kind) {
+      return kind === 'sfc32' ? sfc32(seed) : mulberry32(seed);
+    }
+
+    function createNormal(rng, signFlip) {
       var hasSpare = false;
       var spare = 0;
+      var sgn = signFlip === -1 ? -1 : 1;
       return function normal() {
         if (hasSpare) {
           hasSpare = false;
-          return spare;
+          return spare * sgn;
         }
         var u1 = rng();
         if (u1 < 1e-12) u1 = 1e-12;
@@ -57,7 +91,7 @@
         var mag = Math.sqrt(-2.0 * Math.log(u1));
         spare = mag * Math.sin(6.283185307179586 * u2);
         hasSpare = true;
-        return mag * Math.cos(6.283185307179586 * u2);
+        return mag * Math.cos(6.283185307179586 * u2) * sgn;
       };
     }
 
@@ -71,6 +105,18 @@
       if (raw > lim) return lim;
       if (raw < -lim) return -lim;
       return raw;
+    }
+
+    // Asymmetric tail jump: heavier negative tail (accidents, layoffs, scams) than upside windfalls
+    function sampleAsymmetricShock(rng, probability, negScale, posScale, cap, negProb) {
+      if (rng() >= probability) return 0;
+      var isNeg = rng() < negProb;
+      var u = rng();
+      if (u < 1e-4) u = 1e-4;
+      var mag = -Math.log(u) * (isNeg ? negScale : posScale);
+      var lim = cap > 0 ? cap : 2.4;
+      if (mag > lim) mag = lim;
+      return isNeg ? -mag : mag;
     }
 
     function randInt(rng, minInclusive, maxInclusive) {
@@ -90,8 +136,11 @@
       hashString: hashString,
       mixSeed: mixSeed,
       mulberry32: mulberry32,
+      sfc32: sfc32,
+      createPrng: createPrng,
       createNormal: createNormal,
       sampleShock: sampleShock,
+      sampleAsymmetricShock: sampleAsymmetricShock,
       randInt: randInt,
       pick: pick
     };

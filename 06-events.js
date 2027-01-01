@@ -10,13 +10,13 @@
   var rngApi = PFS.rng;
   var josa = PFS.josa;
 
-  function rStep(rng, lo, hi, step) {
-    var count = Math.floor((hi - lo) / step);
-    return lo + rngApi.randInt(rng, 0, Math.max(0, count)) * step;
+  function pickOne(rng, arr) {
+    return rngApi.pick(rng, arr);
   }
-
-  function pickOne(rng, list) {
-    return list[Math.floor(rng() * list.length)];
+  function rStep(rng, lo, hi, step) {
+    var s = step || 1;
+    var n = Math.floor((hi - lo) / s);
+    return lo + Math.floor(rng() * (n + 1)) * s;
   }
 
   var CATALOG = [
@@ -213,50 +213,346 @@
       text: function (c) { return '내과 정밀 검사에서 ' + pickOne(c.rng, ['경계성 고혈압', '고지혈증', '만성 역류성 식도염']) + ' 진단을 받고 정기 처방약을 복용하기 시작했다.'; } }
   ];
 
-  var PLUGIN_POOL = [];
+  var EVENT_META = {
+    // WORKER (16)
+    wk_promo_lead: { annualProb: 0.07, allowedMonths: [1, 2, 3, 7], label: '팀장·파트장 승진' },
+    wk_job_change_raise: { annualProb: 0.14, allowedMonths: null, label: '연봉 인상 이직 계약' },
+    wk_salary_jump: { annualProb: 0.38, allowedMonths: [1, 2, 3, 4], label: '연봉 협상 기본급 인상' },
+    wk_bonus_award: { annualProb: 0.22, allowedMonths: [12, 1, 2], label: '사내 우수사원 표창·포상금' },
+    wk_cert_pass: { annualProb: 0.20, allowedMonths: null, label: '직무·국가기술자격 최종 합격' },
+    wk_launch_done: { annualProb: 0.26, allowedMonths: null, label: '총괄 신규 서비스 정식 출시' },
+    wk_overseas_trip: { annualProb: 0.05, allowedMonths: null, label: '해외 지사 파견 출장 선정' },
+    wk_dev_perf: { annualProb: 0.24, allowedMonths: null, label: '핵심 API 성능 개선 배포' },
+    wk_resign_quit: { annualProb: 0.08, allowedMonths: null, label: '사직서 제출 및 퇴사 확정' },
+    wk_layoff_end: { annualProb: 0.025, allowedMonths: [11, 12, 1, 2], label: '조직 축소 권고사직 통보' },
+    wk_dev_outage: { annualProb: 0.16, allowedMonths: null, label: '결제 서버 운영 장애 복구' },
+    wk_eval_low: { annualProb: 0.10, allowedMonths: [11, 12, 1], label: '인사 평가 하위 등급·성과급 제외' },
+    wk_proj_cancel: { annualProb: 0.11, allowedMonths: null, label: '주력 프로젝트 전면 중단' },
+    wk_dept_transfer: { annualProb: 0.13, allowedMonths: [1, 2, 7], label: '조직 개편 부서·직무 이동' },
+    wk_remote_change: { annualProb: 0.10, allowedMonths: null, label: '전면 출근제 근무 규정 전환' },
+    wk_side_start: { annualProb: 0.12, allowedMonths: null, label: '개인 프로젝트 첫 유료 고객 확보' },
 
-  function registerPool(domainKey, poolObject) {
-    if (!domainKey || !poolObject || typeof poolObject !== 'object') {
-      throw new Error('[PFS.events.registerPool] 유효한 domainKey와 poolObject가 필요합니다.');
+    // JOBSEEKER (7)
+    js_final_hire: { annualProb: 0.42, allowedMonths: [3, 4, 5, 9, 10, 11], label: '정규직 최종 합격·입사 확정' },
+    js_intern_pass: { annualProb: 0.28, allowedMonths: [1, 2, 6, 7], label: '전환형 인턴십 합격' },
+    js_written_pass: { annualProb: 0.34, allowedMonths: [3, 4, 5, 9, 10, 11], label: '채용 필기시험 합격' },
+    js_final_reject: { annualProb: 0.48, allowedMonths: [3, 4, 5, 9, 10, 11], label: '1순위 기업 최종 면접 불합격' },
+    js_exam_fail_narrow: { annualProb: 0.30, allowedMonths: null, label: '국가시험 근소 점수 탈락' },
+    js_pivot_track: { annualProb: 0.15, allowedMonths: null, label: '국비 교육 등록 및 진로 전환' },
+    js_short_contract: { annualProb: 0.22, allowedMonths: null, label: '기간제 계약직 취업' },
+
+    // BUSINESS (8)
+    biz_big_contract: { annualProb: 0.25, allowedMonths: null, label: '신규 법인 고객 본계약 체결' },
+    biz_rev_milestone: { annualProb: 0.18, allowedMonths: null, label: '창업 후 첫 월 매출 목표 돌파' },
+    biz_corp_convert: { annualProb: 0.08, allowedMonths: [1, 2, 3], label: '법인사업자 전환·정직원 채용' },
+    biz_client_loss: { annualProb: 0.14, allowedMonths: null, label: '주력 거래처 계약 해지' },
+    biz_tax_penalty: { annualProb: 0.06, allowedMonths: [5, 6], label: '세무 정산 누락 가산세 납부' },
+    biz_unpaid_delay: { annualProb: 0.15, allowedMonths: null, label: '거래처 대금 미수·지급명령 신청' },
+    biz_close_pivot: { annualProb: 0.05, allowedMonths: null, label: '사업자 폐업 신고·재취업 전환' },
+    biz_office_open: { annualProb: 0.11, allowedMonths: null, label: '단독 작업실 신규 계약' },
+
+    // STUDENT (7)
+    st_scholar: { annualProb: 0.24, allowedMonths: [3, 9], label: '성적 우수 등록금 장학금 수령' },
+    st_contest_win: { annualProb: 0.14, allowedMonths: null, label: '전국 대학생 공모전 우수상 수상' },
+    st_exchange_pass: { annualProb: 0.07, allowedMonths: [4, 5, 10, 11], label: '해외 교환학생 파견 선발' },
+    st_graduate: { annualProb: 0.32, allowedMonths: [2, 8], label: '졸업 논문 통과·학위 취득 확정' },
+    st_probation: { annualProb: 0.06, allowedMonths: [1, 7], label: '학사경고 통지' },
+    st_major_change: { annualProb: 0.08, allowedMonths: [1, 2, 7, 8], label: '전과 신청 완료·전공 변경' },
+    st_leave_absence: { annualProb: 0.14, allowedMonths: [2, 8], label: '일반 휴학계 제출' },
+
+    // TEEN (14)
+    tn_grade_jump: { annualProb: 0.26, allowedMonths: [6, 7, 12], label: '기말고사 평균 점수 대폭 상승' },
+    tn_mock_up: { annualProb: 0.42, allowedMonths: [3, 6, 9, 10], label: '모의고사 주요 과목 등급 상승' },
+    tn_award: { annualProb: 0.16, allowedMonths: null, label: '교내 경진대회 금상 수상' },
+    tn_leader: { annualProb: 0.14, allowedMonths: [3, 9], label: '학급·학생회·동아리 임원 당선' },
+    tn_univ_pass: { annualProb: 0.55, allowedMonths: [9, 10, 11, 12], label: '대학교 수시 전형 최종 합격' },
+    tn_grade_drop: { annualProb: 0.22, allowedMonths: [4, 5, 10, 11], label: '중간고사 주요 과목 성적 하락' },
+    tn_exam_sick: { annualProb: 0.14, allowedMonths: [4, 5, 10, 11, 12], label: '독감 결석으로 시험 일정 차질' },
+    tn_ankle_cast: { annualProb: 0.07, allowedMonths: null, label: '체육 활동 발목 인대 손상·반깁스' },
+    tn_transfer: { annualProb: 0.04, allowedMonths: [2, 3, 8, 9], label: '가족 이사로 인한 전학 완료' },
+    tn_brace_start: { annualProb: 0.09, allowedMonths: [1, 2, 7, 8], label: '치아 교정 치료 시작' },
+    tn_save_goal: { annualProb: 0.20, allowedMonths: null, label: '용돈·상금 저축 목표 달성' },
+    tn_friend_break: { annualProb: 0.12, allowedMonths: null, label: '친한 친구와 갈등 후 연락 단절' },
+    tn_track_change: { annualProb: 0.10, allowedMonths: [3, 8, 9], label: '희망 전공 계열·선택 과목 변경' },
+    tn_univ_enter_check: { annualProb: 0.22, allowedMonths: [1, 2], label: '정시 추가 합격·대학 진학 확정' },
+
+    // FINANCE (13)
+    fn_emergency_hit: { annualProb: 0.26, allowedMonths: null, label: '비상금 목돈 확보 달성' },
+    fn_invest_gain: { annualProb: 0.28, allowedMonths: null, label: '주식·ETF 실현 수익 확정' },
+    fn_tax_refund: { annualProb: 0.55, allowedMonths: [1, 2, 5], label: '연말정산·종소세 환급 수령' },
+    fn_debt_paid_off: { annualProb: 0.12, allowedMonths: null, label: '대출 원금 전액 상환 완료' },
+    fn_house_lottery: { annualProb: 0.008, allowedMonths: null, label: '주택 청약 당첨 및 계약' },
+    fn_car_buy: { annualProb: 0.08, allowedMonths: null, label: '중고 승용차 구매·할부 약정' },
+    fn_invest_loss: { annualProb: 0.24, allowedMonths: null, label: '보유 자산 손절 매도 손실 확정' },
+    fn_scam_loss: { annualProb: 0.012, allowedMonths: null, label: '중고거래 사기·보이스피싱 피해' },
+    fn_deposit_dispute: { annualProb: 0.035, allowedMonths: null, label: '임대 보증금 반환 지연·내용증명' },
+    fn_car_repair: { annualProb: 0.15, allowedMonths: null, label: '차량 접촉사고·수리비 지출' },
+    fn_new_loan: { annualProb: 0.07, allowedMonths: null, label: '신용대출 신규 실행' },
+    fn_rent_hike: { annualProb: 0.22, allowedMonths: null, label: '월세 재계약 인상 갱신' },
+    fn_major_device: { annualProb: 0.16, allowedMonths: null, label: '주력 작업용 노트북 교체' },
+
+    // RELATIONSHIPS (9)
+    rl_dating_start: { annualProb: 0.22, allowedMonths: null, label: '지인 소개로 정식 교제 시작' },
+    rl_marriage: { annualProb: 0.07, allowedMonths: [4, 5, 9, 10, 11], label: '결혼식 및 혼인신고 완료' },
+    rl_child_birth: { annualProb: 0.08, allowedMonths: null, label: '자녀 출생·육아휴직 신청' },
+    rl_pet_adopt: { annualProb: 0.05, allowedMonths: null, label: '반려동물 입양' },
+    rl_breakup: { annualProb: 0.14, allowedMonths: null, label: '교제 중인 연인과 결별' },
+    rl_parent_care: { annualProb: 0.04, allowedMonths: null, label: '부모님 입원 간병 일정 발생' },
+    rl_money_conflict: { annualProb: 0.04, allowedMonths: null, label: '지인 금전 거절 후 관계 단절' },
+    rl_cohabit: { annualProb: 0.09, allowedMonths: null, label: '연인과 생활비 분담 동거 시작' },
+    rl_pet_vet: { annualProb: 0.14, allowedMonths: null, label: '반려동물 긴급 수술·병원비 지출' },
+
+    // HEALTH & LIVING (14)
+    hl_weight_loss: { annualProb: 0.18, allowedMonths: null, label: '식단·운동 체중 감량 달성' },
+    hl_checkup_clear: { annualProb: 0.25, allowedMonths: [3, 4, 5, 9, 10, 11], label: '건강검진 추적 수치 정상 회복' },
+    hl_marathon: { annualProb: 0.05, allowedMonths: [3, 4, 5, 10, 11], label: '하프 마라톤 공식 완주' },
+    hl_disc_diag: { annualProb: 0.03, allowedMonths: null, label: '급성 허리 디스크 진단·집중 치료' },
+    hl_surgery_hosp: { annualProb: 0.015, allowedMonths: null, label: '급성 맹장염 응급 수술·입원' },
+    hl_traffic_acc: { annualProb: 0.02, allowedMonths: null, label: '교통사고 통원 치료·보험 합의' },
+    hl_dental_big: { annualProb: 0.05, allowedMonths: null, label: '치아 발치·임플란트 시술 지출' },
+    hl_burnout_leave: { annualProb: 0.04, allowedMonths: null, label: '수면 장애·번아웃 병가 휴직' },
+    hl_lasik: { annualProb: 0.06, allowedMonths: null, label: '시력교정술 완료' },
+    hl_license_get: { annualProb: 0.12, allowedMonths: null, label: '2종 보통 운전면허 취득' },
+    hl_move_solo: { annualProb: 0.14, allowedMonths: [2, 3, 8, 9], label: '본가 독립·오피스텔 이사' },
+    hl_move_upgrade: { annualProb: 0.10, allowedMonths: null, label: '넓은 투룸 전세로 확장 이사' },
+    hl_move_home: { annualProb: 0.06, allowedMonths: null, label: '원룸 계약 해지·본가 복귀' },
+    hl_chronic_dx: { annualProb: 0.07, allowedMonths: null, label: '만성 대사 질환 진단·정기 처방' }
+  };
+
+  for (var mi = 0; mi < CATALOG.length; mi++) {
+    var metaItem = EVENT_META[CATALOG[mi].id];
+    if (metaItem) {
+      CATALOG[mi].label = metaItem.label;
+      CATALOG[mi].annualProb = metaItem.p;
+      CATALOG[mi].allowedMonths = metaItem.m || null;
+      if (metaItem.domains && !CATALOG[mi].domains) CATALOG[mi].domains = metaItem.domains.slice();
+    } else {
+      CATALOG[mi].label = CATALOG[mi].label || CATALOG[mi].id;
+      CATALOG[mi].annualProb = CATALOG[mi].annualProb || 0.10;
+      CATALOG[mi].allowedMonths = CATALOG[mi].allowedMonths || null;
     }
-    ['pos', 'neg', 'neu'].forEach(function (tone) {
-      var arr = poolObject[tone];
-      if (!Array.isArray(arr)) return;
-      for (var i = 0; i < arr.length; i++) {
-        var item = arr[i];
-        if (typeof item === 'string' && item.trim().length > 0) {
-          PLUGIN_POOL.push({
-            id: 'plg_' + domainKey + '_' + tone + '_' + PLUGIN_POOL.length,
-            axis: (domainKey === 'health' || domainKey === 'moving') ? 'health'
-              : (domainKey === 'finance' ? 'finance'
-                : (domainKey === 'family' ? 'relation' : 'work')),
-            tone: tone,
-            severity: 2,
-            stages: domainKey === 'student' ? ['student'] : ['worker', 'business', 'jobseek', 'student'],
-            domains: [domainKey],
-            tag: 'plg_' + domainKey,
-            once: true,
-            text: item.trim()
-          });
-        } else if (item && typeof item === 'object' && item.id && item.text) {
-          PLUGIN_POOL.push(item);
+  }
+
+  // Causal chain links: when `from` occurred within `withinPeriods`, multiply hazard/weight of `to`
+  var BASE_CAUSAL_LINKS = [
+    { from: 'wk_promo_lead', to: 'wk_salary_jump', mult: 1.85, withinPeriods: 2, note: '승진 이후 연봉 재협상 상승' },
+    { from: 'wk_job_change_raise', to: 'fn_invest_gain', mult: 1.35, withinPeriods: 2, note: '이직 보상 증가로 투자 여력 확대' },
+    { from: 'wk_layoff_end', to: 'fn_new_loan', mult: 1.90, withinPeriods: 2, note: '공백기 생활비 방어 대출' },
+    { from: 'wk_layoff_end', to: 'js_final_hire', mult: 1.55, withinPeriods: 2, note: '재취업 전환 가속' },
+    { from: 'wk_layoff_end', to: 'hl_burnout_leave', mult: 1.40, withinPeriods: 1, note: '실직 스트레스 누적' },
+    { from: 'wk_cert_pass', to: 'wk_promo_lead', mult: 1.45, withinPeriods: 2, note: '자격 취득이 승진 평가에 기여' },
+    { from: 'wk_cert_pass', to: 'wk_job_change_raise', mult: 1.50, withinPeriods: 2, note: '자격 취득 후 이직 성공률 상승' },
+    { from: 'wk_dev_outage', to: 'wk_eval_low', mult: 1.65, withinPeriods: 1, note: '대형 장애 후 인사 평가 하락 위험' },
+    { from: 'biz_big_contract', to: 'fn_tax_bill', mult: 1.75, withinPeriods: 1, note: '매출 급증에 따른 세금 부담 증가' },
+    { from: 'biz_big_contract', to: 'fn_invest_gain', mult: 1.30, withinPeriods: 2, note: '잉여 현금 투자 확대' },
+    { from: 'biz_client_loss', to: 'biz_unpaid_delay', mult: 1.50, withinPeriods: 1, note: '거래처 이탈 시 미수금 동반 위험' },
+    { from: 'rl_dating_start', to: 'rl_cohabit', mult: 1.80, withinPeriods: 3, note: '교제 지속 후 동거 전환' },
+    { from: 'rl_dating_start', to: 'rl_marriage', mult: 1.50, withinPeriods: 4, note: '교제 안정 후 결혼 검토' },
+    { from: 'rl_cohabit', to: 'rl_marriage', mult: 2.10, withinPeriods: 3, note: '동거 이후 결혼 이행 가속' },
+    { from: 'rl_marriage', to: 'rl_child_birth', mult: 2.40, withinPeriods: 3, note: '혼인 이후 출산 전환' },
+    { from: 'rl_marriage', to: 'fn_home_buy', mult: 1.75, withinPeriods: 4, note: '신혼 가구 주택 매수 수요' },
+    { from: 'fn_debt_paid_off', to: 'fn_invest_gain', mult: 1.45, withinPeriods: 2, note: '부채 상환 후 투자 여유 확보' },
+    { from: 'fn_home_buy', to: 'fn_new_loan', mult: 1.60, withinPeriods: 1, note: '매수 자금 조달 대출 수반' },
+    { from: 'hl_move_solo', to: 'hl_move_upgrade', mult: 1.55, withinPeriods: 4, note: '독립 후 주거 상향 이동' },
+    { from: 'hl_license_get', to: 'fn_car_buy', mult: 1.85, withinPeriods: 3, note: '면허 취득 후 차량 구매 검토' },
+    { from: 'hl_chronic_dx', to: 'hl_checkup_clear', mult: 1.40, withinPeriods: 3, note: '정밀 진단 후 관리·호전 가능' },
+    { from: 'tn_univ_pass', to: 'st_scholar', mult: 1.50, withinPeriods: 2, note: '입학 직후 장학 도전' },
+    { from: 'js_final_hire', to: 'hl_move_solo', mult: 1.60, withinPeriods: 2, note: '취업 후 직장 인근 독립' },
+    { from: 'dev_oss_star', to: 'dev_conf_talk', mult: 1.90, withinPeriods: 2, note: '오픈소스 성과로 컨퍼런스 연사 초청' },
+    { from: 'dev_cloud_cost_cut', to: 'wk_bonus_award', mult: 1.50, withinPeriods: 1, note: '비용 절감 성과로 인센티브' },
+    { from: 'des_portfolio_viral', to: 'des_freelance_retainer', mult: 1.85, withinPeriods: 2, note: '포트폴리오 반응으로 리테이너 계약' },
+    { from: 'fin_etf_dividend_milestone', to: 'fin_rebalance_win', mult: 1.35, withinPeriods: 2, note: '배당 재투자·리밸런싱 선순환' },
+    { from: 'hlt_marathon_finish', to: 'hl_checkup_clear', mult: 1.60, withinPeriods: 2, note: '유산소 습관화로 검진 수치 정상화' },
+    { from: 'wrt_newsletter_1k', to: 'wrt_book_contract', mult: 2.20, withinPeriods: 3, note: '구독자 기반으로 출판 계약' },
+    { from: 'mov_overseas_visa', to: 'mov_overseas_settle', mult: 2.60, withinPeriods: 2, note: '비자 승인 이후 해외 정착' },
+    { from: 'fam_child_school', to: 'fam_parents_care', mult: 1.25, withinPeriods: 3, note: '가구 생애주기 돌봄 부담 병행' }
+  ];
+
+  var PLUGINS = []; // [{ packName, domain, entry }]
+  var CUSTOM_CAUSAL_LINKS = [];
+  var PACK_META = {}; // { packName: { domain, label, count } }
+
+  function normalizeEntry(entry, packName, defaultDomain) {
+    return Object.assign({
+      annualProb: 0.12,
+      allowedMonths: null,
+      severity: 2,
+      domains: defaultDomain ? [defaultDomain] : (entry.domains || null),
+      label: entry.label || entry.id,
+      _pack: packName
+    }, entry);
+  }
+
+  function registerPool(arg1, arg2, arg3) {
+    var packName = 'plugin_default';
+    var items = [];
+    var meta = {};
+    if (typeof arg1 === 'string') {
+      packName = arg1;
+      items = Array.isArray(arg2) ? arg2 : [];
+      meta = (arg3 && typeof arg3 === 'object') ? arg3 : {};
+    } else if (arg1 && typeof arg1 === 'object' && Array.isArray(arg1.events)) {
+      packName = arg1.name || arg1.packName || ('pack_' + (PLUGINS.length + 1));
+      items = arg1.events;
+      meta = arg1;
+    } else if (Array.isArray(arg1)) {
+      packName = 'legacy_pack_' + (Object.keys(PACK_META).length + 1);
+      items = arg1;
+    } else {
+      return 0;
+    }
+
+    // Replace existing pack with same name
+    unregisterPool(packName);
+
+    var added = 0;
+    var existingMap = {};
+    for (var ci = 0; ci < CATALOG.length; ci++) existingMap[CATALOG[ci].id] = true;
+    for (var pi = 0; pi < PLUGINS.length; pi++) existingMap[PLUGINS[pi].entry.id] = true;
+
+    for (var i = 0; i < items.length; i++) {
+      var raw = items[i];
+      if (!raw || !raw.id || !raw.axis || !raw.tone || !raw.text) continue;
+      if (existingMap[raw.id]) continue;
+      existingMap[raw.id] = true;
+      var norm = normalizeEntry(raw, packName, meta.domain || null);
+      PLUGINS.push({ packName: packName, domain: meta.domain || null, entry: norm });
+      added++;
+    }
+    PACK_META[packName] = {
+      name: packName,
+      domain: meta.domain || null,
+      label: meta.label || packName,
+      count: added
+    };
+    if (Array.isArray(meta.causalLinks)) {
+      for (var li = 0; li < meta.causalLinks.length; li++) {
+        var lk = meta.causalLinks[li];
+        if (lk && lk.from && lk.to && Number.isFinite(lk.mult)) {
+          CUSTOM_CAUSAL_LINKS.push(Object.assign({ _pack: packName }, lk));
         }
       }
+    }
+    return added;
+  }
+
+  function unregisterPool(packName) {
+    var before = PLUGINS.length;
+    PLUGINS = PLUGINS.filter(function (p) { return p.packName !== packName; });
+    CUSTOM_CAUSAL_LINKS = CUSTOM_CAUSAL_LINKS.filter(function (l) { return l._pack !== packName; });
+    delete PACK_META[packName];
+    return before - PLUGINS.length;
+  }
+
+  function clearPlugins() {
+    PLUGINS = [];
+    CUSTOM_CAUSAL_LINKS = [];
+    PACK_META = {};
+  }
+
+  function registerCausalLink(link) {
+    if (!link || !link.from || !link.to || !Number.isFinite(link.mult)) return false;
+    CUSTOM_CAUSAL_LINKS.push({
+      from: String(link.from),
+      to: String(link.to),
+      mult: Number(link.mult),
+      withinPeriods: Number(link.withinPeriods) || 2,
+      note: String(link.note || ''),
+      _pack: link._pack || 'custom'
     });
-    return PLUGIN_POOL.length;
+    return true;
+  }
+
+  function listCausalLinks() {
+    return BASE_CAUSAL_LINKS.concat(CUSTOM_CAUSAL_LINKS);
+  }
+
+  function getActiveCatalog(enabledPacks) {
+    var list = CATALOG.slice();
+    var allowSet = null;
+    if (Array.isArray(enabledPacks)) {
+      allowSet = {};
+      for (var ep = 0; ep < enabledPacks.length; ep++) allowSet[enabledPacks[ep]] = true;
+    }
+    for (var i = 0; i < PLUGINS.length; i++) {
+      var p = PLUGINS[i];
+      if (!allowSet || allowSet[p.packName] || (p.domain && allowSet[p.domain])) {
+        list.push(p.entry);
+      }
+    }
+    return list;
+  }
+
+  function getCatalogSnapshot(enabledPacks) {
+    return getActiveCatalog(enabledPacks).map(function (ev) {
+      return {
+        id: ev.id,
+        label: ev.label,
+        axis: ev.axis,
+        tone: ev.tone,
+        severity: ev.severity || 2,
+        stages: ev.stages ? ev.stages.slice() : null,
+        domains: ev.domains ? ev.domains.slice() : null,
+        annualProb: ev.annualProb || 0.10,
+        allowedMonths: ev.allowedMonths ? ev.allowedMonths.slice() : null,
+        once: Boolean(ev.once),
+        cooldownPeriods: ev.cooldownPeriods || null,
+        tag: ev.tag || null,
+        pack: ev._pack || 'core'
+      };
+    });
   }
 
   function listPools() {
-    var counts = { totalCatalog: CATALOG.length, pluginEntries: PLUGIN_POOL.length };
-    cfg.AXES.forEach(function (ax) { counts[ax.id] = { pos: 0, neg: 0, neu: 0 }; });
-    CATALOG.forEach(function (ev) { if (counts[ev.axis]) counts[ev.axis][ev.tone]++; });
-    return counts;
+    var byAxis = { work: 0, finance: 0, relation: 0, health: 0 };
+    var byPack = { core: CATALOG.length };
+    var all = getActiveCatalog();
+    for (var i = 0; i < all.length; i++) {
+      if (byAxis[all[i].axis] !== undefined) byAxis[all[i].axis]++;
+    }
+    var packNames = Object.keys(PACK_META);
+    for (var p = 0; p < packNames.length; p++) {
+      byPack[packNames[p]] = PACK_META[packNames[p]].count;
+    }
+    return {
+      totalCatalog: CATALOG.length,
+      pluginEntries: PLUGINS.length,
+      totalActive: all.length,
+      packNames: packNames,
+      packs: Object.assign({}, PACK_META),
+      byAxis: byAxis,
+      byPack: byPack,
+      causalLinkCount: BASE_CAUSAL_LINKS.length + CUSTOM_CAUSAL_LINKS.length
+    };
   }
 
-  function checkConditions(ev, state, age, stage) {
-    if (ev.minAge !== undefined && age < ev.minAge) return false;
-    if (ev.maxAge !== undefined && age > ev.maxAge) return false;
-    if (Array.isArray(ev.stages) && ev.stages.indexOf(stage) === -1) return false;
+  function exportPackJSON(packName) {
+    var items = PLUGINS.filter(function (p) { return p.packName === packName; }).map(function (p) {
+      var ev = p.entry;
+      return {
+        id: ev.id, label: ev.label, axis: ev.axis, tone: ev.tone, severity: ev.severity || 2,
+        stages: ev.stages || null, minAge: ev.minAge || null, maxAge: ev.maxAge || null,
+        domains: ev.domains || null, requires: ev.requires || null, forbids: ev.forbids || null,
+        effects: ev.effects || null, tag: ev.tag || null, once: Boolean(ev.once),
+        cooldownPeriods: ev.cooldownPeriods || null, annualProb: ev.annualProb || 0.12,
+        allowedMonths: ev.allowedMonths || null,
+        text: typeof ev.text === 'string' ? ev.text : ev.text({ rng: rngApi.mulberry32(42), age: 30, stage: 'worker', state: {} })
+      };
+    });
+    return {
+      name: packName,
+      version: cfg.VERSION,
+      domain: PACK_META[packName] ? PACK_META[packName].domain : null,
+      events: items
+    };
+  }
+
+  function matchesConditions(ev, state, stage, age, domainKeys, periodIndex, permanentlyUsedIds, tagLastPeriod, idLastPeriod) {
+    if (permanentlyUsedIds[ev.id]) return false;
+    if (ev.stages && ev.stages.indexOf(stage) === -1) return false;
+    if (ev.minAge !== undefined && ev.minAge !== null && age < ev.minAge) return false;
+    if (ev.maxAge !== undefined && ev.maxAge !== null && age > ev.maxAge) return false;
+
     if (ev.requires) {
       for (var rk in ev.requires) {
         if (Boolean(state[rk]) !== Boolean(ev.requires[rk])) return false;
@@ -267,38 +563,108 @@
         if (Boolean(state[fk]) === Boolean(ev.forbids[fk])) return false;
       }
     }
+
+    var cd = ev.cooldownPeriods || (ev.once ? 0 : 2);
+    if (!ev.once && idLastPeriod && idLastPeriod[ev.id] !== undefined) {
+      if ((periodIndex - idLastPeriod[ev.id]) < cd) return false;
+    }
+    if (ev.tag && tagLastPeriod[ev.tag] !== undefined) {
+      var minGap = ev.cooldownPeriods || 2;
+      if ((periodIndex - tagLastPeriod[ev.tag]) < minGap) return false;
+    }
     return true;
   }
 
-  function pickUniqueDate(rng, startDate, endDate, usedMonthDays) {
-    var s = startDate.getTime();
-    var e = Math.max(s, endDate.getTime());
-    var spanDays = Math.round((e - s) / 86400000);
-    for (var attempt = 0; attempt < 25; attempt++) {
-      var d = new Date(s);
-      d.setDate(d.getDate() + rngApi.randInt(rng, 0, spanDays));
-      var key = josa.formatMonthDayKey(d);
-      if (!usedMonthDays[key]) {
-        usedMonthDays[key] = true;
-        return d;
-      }
+  function collectAllowedDates(startDate, endDate, allowedMonths) {
+    var out = [];
+    var cur = new Date(startDate.getTime());
+    var lim = endDate.getTime();
+    var mSet = null;
+    if (allowedMonths && allowedMonths.length) {
+      mSet = {};
+      for (var i = 0; i < allowedMonths.length; i++) mSet[allowedMonths[i]] = true;
     }
-    var dFallback = new Date(s);
-    dFallback.setDate(dFallback.getDate() + rngApi.randInt(rng, 0, spanDays));
-    return dFallback;
+    while (cur.getTime() <= lim) {
+      if (!mSet || mSet[cur.getMonth() + 1]) out.push(new Date(cur.getTime()));
+      cur.setDate(cur.getDate() + 1);
+    }
+    return out;
   }
 
-  function summarizeStateFlags(flags) {
-    var parts = [];
-    if (flags.isMarried) parts.push('기혼');
-    else if (flags.inRelationship) parts.push('교제 중');
-    else if (!flags.isTeen) parts.push('미혼');
-    if (flags.livesAlone) parts.push('독립 거주');
-    if (flags.hasCar) parts.push('차량 보유');
-    if (flags.ownsHome) parts.push('자가 보유');
-    if (flags.hasDebt) parts.push('대출 상환 중');
-    if (flags.hasPet) parts.push('반려동물 동거');
-    return parts;
+  // Exact fraction of period days falling within allowedMonths (fixes seasonality inflation in cohort simulation!)
+  function seasonalDayFraction(startDate, endDate, allowedMonths) {
+    if (!allowedMonths || !allowedMonths.length) return 1.0;
+    var mSet = {};
+    for (var i = 0; i < allowedMonths.length; i++) mSet[allowedMonths[i]] = true;
+    var total = 0;
+    var matched = 0;
+    var cur = new Date(startDate.getTime());
+    var lim = endDate.getTime();
+    while (cur.getTime() <= lim) {
+      total++;
+      if (mSet[cur.getMonth() + 1]) matched++;
+      cur.setDate(cur.getDate() + 1);
+    }
+    return total > 0 ? (matched / total) : 0;
+  }
+
+  function pickUniqueDateInMonths(rng, startDate, endDate, usedMonthDays, allowedMonths) {
+    var pool = collectAllowedDates(startDate, endDate, allowedMonths);
+    if (!pool.length) pool = collectAllowedDates(startDate, endDate, null);
+    for (var t = 0; t < 40; t++) {
+      var cand = pool[Math.floor(rng() * pool.length)];
+      var key = josa.formatMonthDayKey(cand);
+      if (!usedMonthDays[key]) {
+        usedMonthDays[key] = true;
+        return cand;
+      }
+    }
+    var fallbackPool = collectAllowedDates(startDate, endDate, null);
+    for (var f = 0; f < fallbackPool.length; f++) {
+      var fk = josa.formatMonthDayKey(fallbackPool[f]);
+      if (!usedMonthDays[fk]) {
+        usedMonthDays[fk] = true;
+        return fallbackPool[f];
+      }
+    }
+    return pool[0] || new Date(startDate.getTime());
+  }
+
+  function macroHazardMultiplier(ev, macroId) {
+    if (macroId === 'boom') {
+      if (ev.tone === 'pos' && (ev.axis === 'work' || ev.axis === 'finance')) return 1.32;
+      if (ev.tone === 'neg' && (ev.axis === 'work' || ev.axis === 'finance')) return 0.78;
+    } else if (macroId === 'slowdown') {
+      if (ev.tone === 'neg' && (ev.axis === 'work' || ev.axis === 'finance')) return 1.48;
+      if (ev.tone === 'pos' && (ev.axis === 'work' || ev.axis === 'finance')) return 0.72;
+    }
+    return 1.0;
+  }
+
+  // Couples event hazard rate to physical SDE axis state [-6..+6]
+  function sdeStateHazardMultiplier(ev, axisValues) {
+    if (!Array.isArray(axisValues) || axisValues.length !== 4) return 1.0;
+    var axIdx = ev.axis === 'work' ? 0 : (ev.axis === 'finance' ? 1 : (ev.axis === 'relation' ? 2 : 3));
+    var val = Number(axisValues[axIdx]) || 0;
+    var sign = ev.tone === 'pos' ? 1 : (ev.tone === 'neg' ? -1 : 0);
+    if (sign === 0) return 1.0;
+    var raw = Math.exp(0.32 * sign * val);
+    return raw < 0.45 ? 0.45 : (raw > 2.25 ? 2.25 : raw);
+  }
+
+  function causalMultiplierFor(evId, periodIndex, idLastPeriod, links) {
+    var mult = 1.0;
+    var matchedFrom = null;
+    for (var i = 0; i < links.length; i++) {
+      var lk = links[i];
+      if (lk.to !== evId) continue;
+      var last = idLastPeriod[lk.from];
+      if (last !== undefined && (periodIndex - last) >= 0 && (periodIndex - last) <= (lk.withinPeriods || 2)) {
+        mult *= lk.mult;
+        matchedFrom = lk.from;
+      }
+    }
+    return { mult: Math.min(3.5, mult), fromId: matchedFrom };
   }
 
   function stageLabel(stageId) {
@@ -308,108 +674,152 @@
     return stageId;
   }
 
-  function buildPeriodSummary(axisLabel, tone, items) {
-    if (!items.length) return '뚜렷한 변동 없이 기존 상태를 유지했다.';
-    var majorTag = items.some(function (it) { return it.severity >= 3; }) ? '핵심 전환점 포함 ' : '';
-    if (tone === 'pos') return axisLabel + ' 중심으로 긍정적 결과가 발생했다. (' + majorTag + '주요 사건 ' + items.length + '건)';
-    if (tone === 'neg') return axisLabel + ' 분야에서 손실·차질·부담 요인이 발생했다. (' + majorTag + '주요 사건 ' + items.length + '건)';
-    return axisLabel + ' 영역에서 환경·조건 조정이 이뤄졌다. (' + majorTag + '주요 사건 ' + items.length + '건)';
+  function summarizeStateFlags(st) {
+    var tags = [];
+    if (st.isMarried) tags.push('기혼');
+    else if (st.inRelationship) tags.push('연애 중');
+    if (st.ownsHome) tags.push('자가');
+    else if (st.livesAlone) tags.push('독립 거주');
+    if (st.hasCar) tags.push('자차 보유');
+    if (st.hasDebt) tags.push('대출 상환 중');
+    if (st.hasPet) tags.push('반려동물');
+    if (st.hasLicense) tags.push('면허 보유');
+    return tags;
   }
 
-  function buildEventsForWorldline(profile, worldline) {
-    var rng = rngApi.mulberry32((worldline.worldlineSeed ^ 0x9e3779b1) >>> 0);
-    var domainKeys = (profile && Array.isArray(profile.domainKeys)) ? profile.domainKeys : [];
-    var age = (profile && profile.age) ? profile.age : 29;
-    var stage = (profile && profile.stage) ? profile.stage : 'worker';
+  function buildPeriodSummary(axisLabel, tone, macroLabel, items) {
+    var toneWord = tone === 'pos' ? '상승·확장 흐름' : (tone === 'neg' ? '조정·리스크 구간' : '보합·재정비 구간');
+    return '[' + macroLabel + '] ' + axisLabel + ' 중심의 ' + toneWord + ' (' + items.length + '건)';
+  }
 
-    var state = {};
-    var initF = (profile && profile.initialFlags) ? profile.initialFlags : {};
-    for (var k in initF) state[k] = Boolean(initF[k]);
+  function buildEventsForWorldline(profile, worldline, opts) {
+    var o = opts || {};
+    var catalog = getActiveCatalog(o.enabledPacks);
+    var links = listCausalLinks();
+    var intervention = o.intervention || null;
+    var rng = rngApi.mulberry32(rngApi.mixSeed(worldline.worldlineSeed, 0x9e3779b9));
+    var state = Object.assign({
+      isTeen: profile.stage === 'teen',
+      isStudent: profile.stage === 'student',
+      hasJob: profile.stage === 'worker' || profile.stage === 'business',
+      inBusiness: profile.stage === 'business',
+      inRelationship: false,
+      isMarried: false,
+      livesAlone: false,
+      hasLicense: false,
+      hasCar: false,
+      hasDebt: false,
+      ownsHome: false,
+      hasPet: false
+    }, profile.initialFlags || {});
+
+    var stage = profile.stage || 'worker';
+    var age = profile.age || 29;
+    var startYear = worldline.timeline.length ? worldline.timeline[0].startDate.getFullYear() : new Date().getFullYear();
+    var domainKeys = profile.domainKeys || [];
+
     var initialStateSnapshot = { age: age, stage: stageLabel(stage), tags: summarizeStateFlags(state) };
-
-    var allPool = CATALOG.concat(PLUGIN_POOL);
-    var usedIds = {};
-    var usedMonthDays = {};
+    var permanentlyUsedIds = {};
+    var idLastPeriod = {};
+    var idOccCount = {};
+    var usedTexts = {};
     var tagLastPeriod = {};
-    var lastAxis = -1;
+    var usedMonthDays = {};
     var periodsOut = [];
     var flatEvents = [];
-    var startYear = worldline.timeline.length ? worldline.timeline[0].startDate.getFullYear() : new Date().getFullYear();
 
     for (var i = 0; i < worldline.timeline.length; i++) {
       var snap = worldline.timeline[i];
       var curAge = age + Math.max(0, snap.startDate.getFullYear() - startYear);
-      if (stage === 'teen' && curAge >= 20) { stage = 'student'; state.isTeen = false; state.isStudent = true; }
+      if (stage === 'teen' && curAge >= 20) {
+        stage = 'student';
+        state.isTeen = false;
+        state.isStudent = true;
+      }
+
+      var targetCount = snap.resolution === 'year'
+        ? (snap.severity >= 3 ? 4 : 3)
+        : (snap.resolution === 'month' ? (snap.severity >= 2 ? 2 : 1) : 1);
 
       var axisIdx = snap.dominantAxisIndex;
-      if (axisIdx === lastAxis && snap.severity < 3 && rng() < 0.6) {
-        axisIdx = (axisIdx + rngApi.randInt(rng, 1, 3)) % 4;
-      }
-      lastAxis = axisIdx;
-
       var targetAxis = (cfg.AXES[axisIdx] || cfg.AXES[0]).id;
       var targetTone = snap.tone;
-      var eventCount = (snap.resolution === 'year') ? (snap.severity >= 2 ? 2 : 1) : 1;
+      var macroId = snap.macroId || 'normal';
+      var macroLabel = snap.macroLabel || '평년 보합';
       var items = [];
 
-      for (var e = 0; e < eventCount; e++) {
-        var desiredAxis = e === 0 ? targetAxis : null;
-        var desiredTone = e === 0 ? targetTone : null;
+      for (var k = 0; k < targetCount; k++) {
         var candidates = [];
-
-        function collect(matchAxis, matchTone, respectCooldown) {
-          var list = [];
-          for (var c = 0; c < allPool.length; c++) {
-            var ev = allPool[c];
-            if (usedIds[ev.id]) continue;
-            if (!checkConditions(ev, state, curAge, stage)) continue;
-            if (respectCooldown && ev.tag && tagLastPeriod[ev.tag] !== undefined) {
-              var cd = ev.cooldownPeriods || 2;
-              if ((i - tagLastPeriod[ev.tag]) < cd) continue;
-            }
-            if (matchAxis && ev.axis !== matchAxis) continue;
-            if (matchTone && ev.tone !== matchTone) continue;
-            list.push(ev);
+        for (var c = 0; c < catalog.length; c++) {
+          var ev = catalog[c];
+          if (!matchesConditions(ev, state, stage, curAge, domainKeys, i, permanentlyUsedIds, tagLastPeriod, idLastPeriod)) continue;
+          if (ev.allowedMonths && ev.allowedMonths.length) {
+            if (seasonalDayFraction(snap.startDate, snap.endDate, ev.allowedMonths) <= 0) continue;
           }
-          return list;
+          candidates.push(ev);
         }
-
-        if (desiredAxis && desiredTone) candidates = collect(desiredAxis, desiredTone, true);
-        if (!candidates.length && desiredAxis) candidates = collect(desiredAxis, null, true);
-        if (!candidates.length && desiredTone) candidates = collect(null, desiredTone, true);
-        if (!candidates.length) candidates = collect(null, null, true);
-        if (!candidates.length) candidates = collect(null, null, false);
         if (!candidates.length) break;
 
         var weights = [];
         var totalW = 0;
-        for (var w = 0; w < candidates.length; w++) {
-          var cev = candidates[w];
-          var wt = 1.0;
-          if (Array.isArray(cev.domains)) {
-            for (var d = 0; d < cev.domains.length; d++) {
-              if (domainKeys.indexOf(cev.domains[d]) !== -1) wt += 2.2;
-            }
+        for (var j = 0; j < candidates.length; j++) {
+          var ce = candidates[j];
+          var w = Number(ce.annualProb || 0.10) * 10;
+          if (ce.allowedMonths && ce.allowedMonths.length) {
+            w *= Math.max(0.2, seasonalDayFraction(snap.startDate, snap.endDate, ce.allowedMonths));
           }
-          if (snap.severity >= 3 && cev.severity >= 3) wt += 1.6;
-          if (cev.axis === targetAxis) wt += 0.8;
-          weights.push(wt);
-          totalW += wt;
+          if (ce.axis === targetAxis) w *= (k === 0 ? 3.2 : 1.7);
+          if (ce.tone === targetTone) w *= 1.8;
+          if (Math.abs((ce.severity || 2) - snap.severity) === 0) w *= 1.4;
+          if (ce.domains && ce.domains.length) {
+            var domHit = false;
+            for (var d = 0; d < domainKeys.length; d++) {
+              if (ce.domains.indexOf(domainKeys[d]) !== -1) { domHit = true; break; }
+            }
+            if (domHit) w *= 2.8;
+          }
+          w *= macroHazardMultiplier(ce, macroId);
+          w *= sdeStateHazardMultiplier(ce, snap.values);
+          var cInfo = causalMultiplierFor(ce.id, i, idLastPeriod, links);
+          w *= cInfo.mult;
+          if (intervention && intervention.eventProbMulByAxis && Number.isFinite(intervention.eventProbMulByAxis[ce.axis])) {
+            w *= intervention.eventProbMulByAxis[ce.axis];
+          }
+          weights.push({ w: w, causalFrom: cInfo.fromId });
+          totalW += w;
         }
 
-        var roll = rng() * totalW;
-        var chosen = candidates[candidates.length - 1];
-        for (var wi = 0; wi < candidates.length; wi++) {
-          roll -= weights[wi];
-          if (roll <= 0) { chosen = candidates[wi]; break; }
+        // Try up to 4 draws to avoid repeating exact static sentence text
+        var chosen = null;
+        var chosenCausal = null;
+        var evText = '';
+        for (var attempt = 0; attempt < 5; attempt++) {
+          var roll = rng() * totalW;
+          var pickIdx = candidates.length - 1;
+          for (var wi = 0; wi < candidates.length; wi++) {
+            roll -= weights[wi].w;
+            if (roll <= 0) { pickIdx = wi; break; }
+          }
+          var cand = candidates[pickIdx];
+          var txt = typeof cand.text === 'function'
+            ? cand.text({ rng: rng, age: curAge, stage: stage, state: state })
+            : String(cand.text);
+          if (!usedTexts[txt]) {
+            chosen = cand;
+            chosenCausal = weights[pickIdx].causalFrom;
+            evText = txt;
+            break;
+          }
         }
+        if (!chosen) break;
 
-        usedIds[chosen.id] = true;
+        if (chosen.once === true) {
+          permanentlyUsedIds[chosen.id] = true;
+        }
+        idLastPeriod[chosen.id] = i;
+        idOccCount[chosen.id] = (idOccCount[chosen.id] || 0) + 1;
+        usedTexts[evText] = true;
         if (chosen.tag) tagLastPeriod[chosen.tag] = i;
-
-        var evText = typeof chosen.text === 'function'
-          ? chosen.text({ rng: rng, age: curAge, stage: stage, state: state })
-          : String(chosen.text);
 
         if (chosen.effects) {
           for (var ek in chosen.effects) {
@@ -418,12 +828,18 @@
           }
         }
 
-        var eventDate = pickUniqueDate(rng, snap.startDate, snap.endDate, usedMonthDays);
+        var eventDate = pickUniqueDateInMonths(rng, snap.startDate, snap.endDate, usedMonthDays, chosen.allowedMonths);
         var dateLabel = josa.formatDateKo(eventDate);
         var axisObj = cfg.AXES.filter(function (a) { return a.id === chosen.axis; })[0] || cfg.AXES[0];
+        var occNum = idOccCount[chosen.id];
 
         var evRecord = {
           id: chosen.id,
+          instanceId: chosen.id + '#' + occNum,
+          occurrence: occNum,
+          pack: chosen._pack || 'core',
+          causalFrom: chosenCausal || null,
+          label: chosen.label || chosen.id,
           periodIndex: snap.index,
           timestamp: eventDate.getTime(),
           date: dateLabel,
@@ -434,6 +850,9 @@
           axisLabel: axisObj.label,
           tone: chosen.tone,
           severity: chosen.severity || 2,
+          annualProb: Number(chosen.annualProb || 0.10),
+          macroId: macroId,
+          macroLabel: macroLabel,
           text: evText,
           line: dateLabel + ' [' + axisObj.label + '] — ' + evText
         };
@@ -458,8 +877,11 @@
         axis: items[0] ? items[0].axis : targetAxis,
         axisLabel: primaryAxisLabel,
         tone: targetTone,
+        macroId: macroId,
+        macroLabel: macroLabel,
         deltas: snap.deltas,
-        summary: buildPeriodSummary(primaryAxisLabel, targetTone, items),
+        values: snap.values,
+        summary: buildPeriodSummary(primaryAxisLabel, targetTone, macroLabel, items),
         events: items
       });
     }
@@ -478,9 +900,174 @@
     };
   }
 
+  // Resolution-invariant CTMC + seasonality-aware + causal-linked + SDE-coupled cohort probability estimator
+  function estimateEventProbabilities(profile, horizonSpec, masterSeed, opts) {
+    var o = opts || {};
+    var cohortRuns = Math.max(500, Math.min(20000, Math.round(o.cohortRuns || cfg.DEFAULT_SIM.cohortRuns || 4000)));
+    var topN = Math.max(5, Math.min(30, Math.round(o.topN || 12)));
+    var catalog = getActiveCatalog(o.enabledPacks);
+    var links = listCausalLinks();
+    var intervention = o.intervention || null;
+    var engine = PFS.engine;
+    var startYear = horizonSpec.periods.length ? horizonSpec.periods[0].startDate.getFullYear() : new Date().getFullYear();
+    var domainKeys = profile.domainKeys || [];
+    var initSt = Array.isArray(profile.initialState) ? profile.initialState : [0, 0, 0, 0];
+
+    // Precompute exact CTMC transition & seasonal exposure matrix per period
+    var periodTrans = [];
+    var seasonMat = [];
+    var macroLabels = cfg.MACRO_REGIMES.map(function (m) { return m.id; });
+    for (var pi = 0; pi < horizonSpec.periods.length; pi++) {
+      var per = horizonSpec.periods[pi];
+      var dtY = per.durationDays / 365.25;
+      periodTrans.push(engine && engine.computeTransitionMatrix ? engine.computeTransitionMatrix(dtY) : cfg.MACRO_TRANSITION);
+      var sRow = new Float32Array(catalog.length);
+      for (var ci = 0; ci < catalog.length; ci++) {
+        sRow[ci] = seasonalDayFraction(per.startDate, per.endDate, catalog[ci].allowedMonths);
+      }
+      seasonMat.push(sRow);
+    }
+
+    var hits = new Uint32Array(catalog.length);
+    var evById = {};
+    for (var k0 = 0; k0 < catalog.length; k0++) evById[catalog[k0].id] = k0;
+
+    var rng = rngApi.createPrng ? rngApi.createPrng(rngApi.mixSeed(masterSeed || 1337, 0xc0ffee), 'sfc32') : rngApi.mulberry32(rngApi.mixSeed(masterSeed || 1337, 0xc0ffee));
+    var normal = rngApi.createNormal(rng);
+
+    for (var r = 0; r < cohortRuns; r++) {
+      var state = Object.assign({
+        isTeen: profile.stage === 'teen',
+        isStudent: profile.stage === 'student',
+        hasJob: profile.stage === 'worker' || profile.stage === 'business',
+        inBusiness: profile.stage === 'business',
+        inRelationship: false,
+        isMarried: false,
+        livesAlone: false,
+        hasLicense: false,
+        hasCar: false,
+        hasDebt: false,
+        ownsHome: false,
+        hasPet: false
+      }, profile.initialFlags || {});
+      var stage = profile.stage || 'worker';
+      var macroIdx = 1;
+      var sdeState = [initSt[0], initSt[1], initSt[2], initSt[3]];
+      var permUsed = {};
+      var idLast = {};
+      var tagLast = {};
+      var occurred = new Uint8Array(catalog.length);
+
+      for (var p = 0; p < horizonSpec.periods.length; p++) {
+        var period = horizonSpec.periods[p];
+        var dtYears = period.durationDays / 365.25;
+        var curAge = (profile.age || 29) + Math.max(0, period.startDate.getFullYear() - startYear);
+        if (stage === 'teen' && curAge >= 20) {
+          stage = 'student';
+          state.isTeen = false;
+          state.isStudent = true;
+        }
+
+        // Advance CTMC macro regime with exact dtYears matrix
+        var tr = periodTrans[p][macroIdx] || periodTrans[p][1];
+        var um = rng();
+        macroIdx = um < tr[0] ? 0 : (um < tr[0] + tr[1] ? 1 : 2);
+        var macroId = macroLabels[macroIdx] || 'normal';
+
+        // Advance physical 4D SDE in cohort loop so hazards couple directly to life trajectory
+        if (engine && engine.stepState4D) {
+          engine.stepState4D(sdeState, profile.latent, dtYears, rng, normal, macroIdx, intervention);
+        }
+
+        var sRowP = seasonMat[p];
+        for (var e = 0; e < catalog.length; e++) {
+          var ev = catalog[e];
+          var seasonFrac = sRowP[e];
+          if (seasonFrac <= 0) continue;
+          if (!matchesConditions(ev, state, stage, curAge, domainKeys, p, permUsed, tagLast, idLast)) continue;
+
+          var baseAnnual = Number(ev.annualProb || 0.08);
+          var mult = macroHazardMultiplier(ev, macroId) * sdeStateHazardMultiplier(ev, sdeState);
+          if (ev.domains && ev.domains.length) {
+            for (var dk = 0; dk < domainKeys.length; dk++) {
+              if (ev.domains.indexOf(domainKeys[dk]) !== -1) { mult *= 1.55; break; }
+            }
+          }
+          if (ev.axis === 'finance' && ev.tone === 'neg' && profile.latent.slack < 0.4) mult *= 1.35;
+          if (ev.axis === 'work' && ev.tone === 'pos' && profile.latent.momentum > 0.6) mult *= 1.25;
+          if (ev.axis === 'health' && ev.tone === 'neg' && profile.latent.sensitivity > 0.65) mult *= 1.25;
+          mult *= causalMultiplierFor(ev.id, p, idLast, links).mult;
+          if (intervention && intervention.eventProbMulByAxis && Number.isFinite(intervention.eventProbMulByAxis[ev.axis])) {
+            mult *= intervention.eventProbMulByAxis[ev.axis];
+          }
+
+          var effYears = dtYears * seasonFrac;
+          var lambda = Math.min(2.5, Math.max(0.002, baseAnnual * mult));
+          var pPeriod = 1 - Math.exp(-lambda * effYears);
+
+          if (rng() < pPeriod) {
+            occurred[e] = 1;
+            if (ev.once === true) permUsed[ev.id] = true;
+            idLast[ev.id] = p;
+            if (ev.tag) tagLast[ev.tag] = p;
+            if (ev.effects) {
+              for (var ek in ev.effects) {
+                if (ek === 'nextStage') stage = ev.effects.nextStage;
+                else state[ek] = Boolean(ev.effects[ek]);
+              }
+            }
+          }
+        }
+      }
+
+      for (var h = 0; h < catalog.length; h++) {
+        if (occurred[h]) hits[h]++;
+      }
+    }
+
+    var rows = [];
+    for (var idx = 0; idx < catalog.length; idx++) {
+      if (hits[idx] === 0) continue;
+      var item = catalog[idx];
+      var axisObj = cfg.AXES.filter(function (a) { return a.id === item.axis; })[0] || cfg.AXES[0];
+      rows.push({
+        id: item.id,
+        label: item.label || item.id,
+        pack: item._pack || 'core',
+        axis: item.axis,
+        axisLabel: axisObj.label,
+        tone: item.tone,
+        annualProbPct: Number(((item.annualProb || 0.08) * 100).toFixed(1)),
+        hitCount: hits[idx],
+        probability: Number((hits[idx] / cohortRuns).toFixed(4)),
+        probabilityPct: Number(((hits[idx] * 100) / cohortRuns).toFixed(1))
+      });
+    }
+
+    rows.sort(function (a, b) {
+      if (b.probability !== a.probability) return b.probability - a.probability;
+      return b.annualProbPct - a.annualProbPct;
+    });
+
+    return {
+      cohortRuns: cohortRuns,
+      horizonYears: Number((horizonSpec.totalDays / 365.25).toFixed(2)),
+      totalEligibleTracked: rows.length,
+      items: rows.slice(0, topN)
+    };
+  }
+
   PFS.events = Object.freeze({
     registerPool: registerPool,
+    unregisterPool: unregisterPool,
+    clearPlugins: clearPlugins,
+    registerCausalLink: registerCausalLink,
+    listCausalLinks: listCausalLinks,
     listPools: listPools,
-    buildEventsForWorldline: buildEventsForWorldline
+    getCatalogSnapshot: getCatalogSnapshot,
+    exportPackJSON: exportPackJSON,
+    buildEventsForWorldline: buildEventsForWorldline,
+    estimateEventProbabilities: estimateEventProbabilities,
+    seasonalDayFraction: seasonalDayFraction
   });
 })(typeof window !== 'undefined' ? window : globalThis);

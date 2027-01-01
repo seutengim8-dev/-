@@ -1,0 +1,17 @@
+(function (root) {
+  'use strict';
+  var PFS = root.PFS = root.PFS || {};
+  if (!PFS.events) return;
+  PFS.events.registerPool('writing', [
+    { id: 'wrt_newsletter_1k', label: '뉴스레터 구독자 1,000명', axis: 'work', tone: 'pos', severity: 2, stages: ['worker', 'business', 'student'], minAge: 19, maxAge: 68, domains: ['writing'], tag: 'nl_1k', annualProb: 0.08, allowedMonths: null, once: true, text: '매주 발행한 전문 뉴스레터의 누적 구독자가 1,000명을 돌파하며 독자 피드백이 활발해졌다.' },
+    { id: 'wrt_book_contract', label: '출판사 정식 출간 계약', axis: 'work', tone: 'pos', severity: 3, stages: ['worker', 'business'], minAge: 23, maxAge: 70, domains: ['writing'], tag: 'book_con', annualProb: 0.05, allowedMonths: [2, 5, 9, 11], once: true, text: '연재 원고를 본 출판사의 투고 제안을 받아 종이책 정식 출간 계약서에 서명했다.' },
+    { id: 'wrt_paid_column', label: '매체 정기 기고 계약', axis: 'finance', tone: 'pos', severity: 2, stages: ['worker', 'business'], minAge: 22, maxAge: 70, domains: ['writing'], tag: 'column', annualProb: 0.1, allowedMonths: [1, 3, 7, 9], cooldownPeriods: 3, text: '전문 웹진에 월 2회 유료 칼럼을 연재하는 계약을 맺어 고정 원고료가 발생했다.' },
+    { id: 'wrt_ebook_launch', label: '전자책·VOD 자체 발행', axis: 'finance', tone: 'pos', severity: 2, stages: ['worker', 'business', 'student'], minAge: 20, maxAge: 65, domains: ['writing'], tag: 'ebook', annualProb: 0.11, allowedMonths: [4, 10, 11], once: true, text: '실무 노하우를 묶은 PDF 전자책을 출간해 첫 달에 180부 이상 판매를 기록했다.' },
+    { id: 'wrt_writers_block', label: '슬럼프·연재 중단 위기', axis: 'work', tone: 'neg', severity: 2, stages: ['worker', 'business', 'student'], minAge: 19, maxAge: 65, domains: ['writing'], tag: 'w_block', annualProb: 0.16, allowedMonths: null, cooldownPeriods: 2, text: '소재 고갈과 반응 둔화가 겹치며 한 달간 발행을 멈추고 글쓰기 주제를 전면 재정비했다.' },
+    { id: 'wrt_reader_meetup', label: '독자 오프라인 북토크 개최', axis: 'relation', tone: 'pos', severity: 2, stages: ['worker', 'business'], minAge: 22, maxAge: 70, domains: ['writing'], tag: 'booktalk', annualProb: 0.07, allowedMonths: [5, 6, 10, 11], cooldownPeriods: 3, text: '독립서점에서 독자 25명과 오프라인 북토크를 열어 질의응답과 네트워킹을 진행했다.' },
+    { id: 'wrt_blog_traffic_jump', label: '검색 유입 트래픽 급증', axis: 'work', tone: 'pos', severity: 1, stages: ['worker', 'business', 'student', 'jobseek'], minAge: 18, maxAge: 68, domains: ['writing'], tag: 'blog_up', annualProb: 0.18, allowedMonths: null, cooldownPeriods: 2, text: '상세 비교 분석 포스팅이 검색 상위에 노출돼 월간 블로그 방문자가 3만 명을 넘었다.' },
+    { id: 'wrt_plagiarism_issue', label: '무단 스크랩·도용 신고', axis: 'work', tone: 'neg', severity: 1, stages: ['worker', 'business'], minAge: 20, maxAge: 65, domains: ['writing'], tag: 'plag', annualProb: 0.06, allowedMonths: null, once: true, text: '원문 출처 없이 복제된 게시물을 발견해 플랫폼 저작권 신고로 삭제 조치를 완료했다.' },
+    { id: 'wrt_translation_gig', label: '해외 자료 번역 외주 수주', axis: 'finance', tone: 'pos', severity: 2, stages: ['worker', 'business', 'student'], minAge: 20, maxAge: 65, domains: ['writing'], tag: 'trans_gig', annualProb: 0.1, allowedMonths: null, cooldownPeriods: 2, text: '해외 기술·비즈니스 리포트 국문 번역 프로젝트를 수주해 단기 부수입을 확보했다.' },
+    { id: 'wrt_eye_strain', label: '장시간 집필 안구건조 악화', axis: 'health', tone: 'neg', severity: 1, stages: ['worker', 'business', 'student'], minAge: 19, maxAge: 70, domains: ['writing'], tag: 'eye_dry', annualProb: 0.15, allowedMonths: [1, 2, 11, 12], cooldownPeriods: 2, text: '모니터 응시 시간이 길어지며 시야 피로가 커져 안과 진료와 인공눈물 처방을 받았다.' }
+  ], { domain: 'writing', label: '글쓰기·지식 확장팩' });
+})(typeof window !== 'undefined' ? window : globalThis);

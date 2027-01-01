@@ -51,6 +51,7 @@
     '아/야': ['아', '야'],
     '야/아': ['아', '야'],
     '이라/라': ['이라', '라'],
+    '라/이라': ['이라', '라'],
     '으로/로': ['으로', '로'],
     '로/으로': ['으로', '로']
   };
@@ -76,15 +77,31 @@
     return Math.round(Number(num) || 0).toLocaleString('ko-KR');
   }
 
+  // Handles negative amounts cleanly (e.g. -15000 -> -1억 5,000만 원)
   function formatKRW(manWon) {
-    var val = Math.round(Number(manWon) || 0);
+    var raw = Math.round(Number(manWon) || 0);
+    var sign = raw < 0 ? '-' : '';
+    var val = Math.abs(raw);
     if (val >= 10000) {
       var eok = Math.floor(val / 10000);
       var rem = val % 10000;
-      if (rem === 0) return eok + '억 원';
-      return eok + '억 ' + formatComma(rem) + '만 원';
+      if (rem === 0) return sign + eok + '억 원';
+      return sign + eok + '억 ' + formatComma(rem) + '만 원';
     }
-    return formatComma(val) + '만 원';
+    return sign + formatComma(val) + '만 원';
+  }
+
+  function formatSigned(num, digits) {
+    var n = Number(num);
+    if (!Number.isFinite(n)) return '0';
+    var d = digits !== undefined ? digits : 3;
+    return (n > 0 ? '+' : '') + n.toFixed(d);
+  }
+
+  function formatPct(num, digits) {
+    var n = Number(num);
+    if (!Number.isFinite(n)) return '0.0%';
+    return n.toFixed(digits !== undefined ? digits : 1) + '%';
   }
 
   function formatDateKo(dateObj) {
@@ -108,6 +125,8 @@
     attach: attach,
     formatComma: formatComma,
     formatKRW: formatKRW,
+    formatSigned: formatSigned,
+    formatPct: formatPct,
     formatDateKo: formatDateKo,
     formatMonthKo: formatMonthKo,
     formatMonthDayKey: formatMonthDayKey

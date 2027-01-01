@@ -1,0 +1,17 @@
+(function (root) {
+  'use strict';
+  var PFS = root.PFS = root.PFS || {};
+  if (!PFS.events) return;
+  PFS.events.registerPool('health', [
+    { id: 'hlt_marathon_finish', label: '하프마라톤·대회 완주', axis: 'health', tone: 'pos', severity: 2, stages: ['worker', 'business', 'student', 'jobseek'], minAge: 18, maxAge: 65, domains: ['health'], tag: 'marathon', annualProb: 0.1, allowedMonths: [3, 4, 10, 11], cooldownPeriods: 2, text: '12주 훈련 프로그램을 마치고 하프마라톤 대회에 출전해 목표 기록 안으로 완주했다.' },
+    { id: 'hlt_body_comp_win', label: '체지방률·근육량 목표 달성', axis: 'health', tone: 'pos', severity: 2, stages: ['worker', 'business', 'student', 'jobseek'], minAge: 18, maxAge: 70, domains: ['health'], tag: 'body_win', annualProb: 0.15, allowedMonths: [5, 6, 7, 8], once: true, text: '식단과 주 4회 근력 운동을 5개월 유지해 체지방률을 6%p 낮추고 인바디 목표를 달성했다.' },
+    { id: 'hlt_quit_smoking', label: '금연·절주 100일 성공', axis: 'health', tone: 'pos', severity: 2, stages: ['worker', 'business', 'student', 'jobseek'], minAge: 20, maxAge: 70, domains: ['health'], tag: 'quit_smk', annualProb: 0.09, allowedMonths: [1, 2, 3, 4], once: true, text: '새해 결심으로 시작한 금연과 평일 금주가 100일을 넘어 심박수와 수면 깊이가 개선됐다.' },
+    { id: 'hlt_disc_flare', label: '허리·목 디스크 통증 재발', axis: 'health', tone: 'neg', severity: 2, stages: ['worker', 'business', 'student'], minAge: 22, maxAge: 75, domains: ['health'], tag: 'disc', annualProb: 0.13, allowedMonths: null, cooldownPeriods: 2, text: '장시간 좌식 업무로 경추·요추 통증이 심해져 도수치료와 스탠딩 워크 병행을 시작했다.' },
+    { id: 'hlt_sleep_apnea_dx', label: '수면다원검사·양압기 시작', axis: 'health', tone: 'neu', severity: 2, stages: ['worker', 'business'], minAge: 28, maxAge: 75, domains: ['health'], tag: 'apnea', annualProb: 0.06, allowedMonths: null, once: true, text: '지속되는 주간 졸림 때문에 수면다원검사를 받고 수면무호흡 교정 치료를 시작했다.' },
+    { id: 'hlt_flu_recovery', label: '계절성 독감 1주 요양', axis: 'health', tone: 'neg', severity: 1, stages: ['teen', 'student', 'jobseek', 'worker', 'business'], minAge: 14, maxAge: 80, domains: ['health'], tag: 'flu', annualProb: 0.22, allowedMonths: [1, 2, 11, 12], cooldownPeriods: 2, text: '고열과 몸살을 동반한 독감에 걸려 닷새간 격리 휴식과 항바이러스 치료를 받았다.' },
+    { id: 'hlt_pt_trainer', label: '전담 트레이닝 등록', axis: 'finance', tone: 'neu', severity: 1, stages: ['worker', 'business'], minAge: 22, maxAge: 65, domains: ['health'], tag: 'pt_reg', annualProb: 0.15, allowedMonths: [1, 3, 9], cooldownPeriods: 3, text: '부상 예방과 자세 교정을 위해 개인 PT 20회 패키지를 결제하고 주 2회 출석을 시작했다.' },
+    { id: 'hlt_allergy_manage', label: '계절성 비염·알레르기 치료', axis: 'health', tone: 'neg', severity: 1, stages: ['teen', 'student', 'jobseek', 'worker', 'business'], minAge: 14, maxAge: 75, domains: ['health'], tag: 'allergy', annualProb: 0.2, allowedMonths: [3, 4, 9, 10], cooldownPeriods: 2, text: '환절기 꽃가루로 비염이 악화돼 이비인후과 처방 치료와 실내 공기질 관리를 강화했다.' },
+    { id: 'hlt_mental_counsel', label: '정기 심리상담 시작', axis: 'health', tone: 'pos', severity: 2, stages: ['student', 'jobseek', 'worker', 'business'], minAge: 19, maxAge: 70, domains: ['health'], tag: 'counsel', annualProb: 0.1, allowedMonths: null, once: true, text: '스트레스 대처 능력을 기르기 위해 격주 전문 심리상담을 3개월 과정으로 등록했다.' },
+    { id: 'hlt_ankle_sprain', label: '운동 중 발목 인대 염좌', axis: 'health', tone: 'neg', severity: 2, stages: ['teen', 'student', 'jobseek', 'worker', 'business'], minAge: 14, maxAge: 65, domains: ['health'], tag: 'sprain', annualProb: 0.11, allowedMonths: [4, 5, 9, 10], cooldownPeriods: 2, text: '야외 활동 중 발목을 접질려 3주간 반깁스 착용과 재활 스트레칭을 병행했다.' }
+  ], { domain: 'health', label: '건강·운동 확장팩' });
+})(typeof window !== 'undefined' ? window : globalThis);

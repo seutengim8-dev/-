@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PFS v4 상관행렬 · CTMC 튜닝 스튜디오 (오프라인)</title>
+<style>
+  :root { --bg:#0b1120; --panel:#111827; --border:#263449; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --ok:#34d399; --err:#f87171; --warn:#fbbf24; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:22px 16px 50px; font-family: system-ui,'Malgun Gothic',sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+  .wrap { max-width:980px; margin:0 auto; }
+  h1 { margin:0 0 6px; font-size:21px; }
+  .sub { margin:0 0 16px; font-size:13px; color:var(--muted); }
+  .panel { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:14px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:780px) { .grid2 { grid-template-columns:1fr; } }
+  .slider-row { display:grid; grid-template-columns:150px 1fr 56px; gap:8px; align-items:center; margin:6px 0; font-size:12.5px; }
+  input[type="number"] { width:72px; background:#0f172a; color:var(--text); border:1px solid #334155; border-radius:6px; padding:5px 7px; text-align:right; }
+  table { width:100%; border-collapse:collapse; font-size:12px; margin-top:8px; }
+  th, td { border-bottom:1px solid #1e293b; padding:5px 7px; text-align:center; font-variant-numeric:tabular-nums; }
+  th { color:var(--muted); background:#0f172a; }
+  .ok { color:var(--ok); font-weight:700; } .err { color:var(--err); font-weight:700; } .warn { color:var(--warn); font-weight:700; }
+  button { padding:8px 13px; border:0; border-radius:7px; background:var(--accent); color:#082f49; font-weight:700; font-size:12.5px; cursor:pointer; margin-right:6px; }
+  button.sec { background:#263449; color:var(--text); font-weight:600; }
+  pre { background:#0f172a; padding:10px; border-radius:8px; border:1px solid #263449; font-size:11.5px; overflow-x:auto; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>PFS v4 상관행렬 · CTMC 튜닝 스튜디오</h1>
+  <p class="sub">4축 상관행렬 양의 정부호(PSD) 실시간 점검 + 연속시간 마르코프 생성행렬(Q) &amp; Chapman-Kolmogorov 검증 + 즉시 몬테카를로 미리보기</p>
+
+  <div class="grid2">
+    <div class="panel">
+      <div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">4축 상관행렬 (R) 슬라이더</div>
+      <div id="corrSliders"></div>
+      <div id="cholStatus" style="margin:8px 0;font-size:12.5px;"></div>
+      <div id="cholTable"></div>
+    </div>
+
+    <div class="panel">
+      <div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">거시국면 연간 전이행렬 (P) &amp; CTMC 생성행렬 (Q)</div>
+      <div id="transInputs"></div>
+      <div id="ctmcStatus" style="margin:8px 0;font-size:12.5px;"></div>
+      <div id="ctmcInfo"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+      <strong>실시간 몬테카를로 분포 미리보기 (10,000회 · 5년)</strong>
+      <div>
+        <button id="previewBtn">미리보기 실행</button>
+        <button id="resetBtn" class="sec">기본값 복원</button>
+        <button id="exportBtn" class="sec">튜닝 설정 JSON 내보내기</button>
+      </div>
+    </div>
+    <div id="previewSvg" style="margin-top:10px;"></div>
+    <div id="previewMetrics" style="margin-top:6px;font-size:12px;color:var(--muted);"></div>
+  </div>
+
+  <div class="panel">
+    <strong>01-config.js 반영용 스니펫</strong>
+    <pre id="snippetOut"></pre>
+  </div>
+</div>
+
+<script src="../src/core/01-config.js"></script>
+<script src="../src/core/02-rng.js"></script>
+<script src="../src/core/03-josa.js"></script>
+<script src="../src/logic/05-engine.js"></script>
+<script src="../src/infra/08-storage.js"></script>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var NAMES = ['일·학업', '재정', '관계', '건강'];
+  var REG = ['확장', '보합', '둔화'];
+  var PAIRS = [[0,1],[0,2],[0,3],[1,2],[1,3],[2,3]];
+
+  var R = PFS.config.CORR_MATRIX.map(function (r) { return r.slice(); });
+  var P = PFS.config.MACRO_TRANSITION.map(function (r) { return r.slice(); });
+
+  function renderCorrControls() {
+    var box = $('corrSliders');
+    box.innerHTML = '';
+    PAIRS.forEach(function (pair) {
+      var i = pair[0], j = pair[1];
+      var row = document.createElement('div');
+      row.className = 'slider-row';
+      row.innerHTML = '<span>' + NAMES[i] + ' ↔ ' + NAMES[j] + '</span>'
+        + '<input type="range" min="-0.85" max="0.85" step="0.02" value="' + R[i][j] + '" data-i="' + i + '" data-j="' + j + '" />'
+        + '<span id="rv_' + i + '_' + j + '">' + R[i][j].toFixed(2) + '</span>';
+      box.appendChild(row);
+    });
+    box.addEventListener('input', function (e) {
+      if (e.target.type !== 'range') return;
+      var i = Number(e.target.dataset.i), j = Number(e.target.dataset.j), v = Number(e.target.value);
+      R[i][j] = v; R[j][i] = v;
+      $('rv_' + i + '_' + j).textContent = v.toFixed(2);
+      recompute();
+    });
+  }
+
+  function renderTransControls() {
+    var html = '<table><thead><tr><th>현재 \ 다음</th><th>확장</th><th>보합</th><th>둔화</th><th>합</th></tr></thead><tbody>';
+    for (var i = 0; i < 3; i++) {
+      var s = P[i][0] + P[i][1] + P[i][2];
+      html += '<tr><th>' + REG[i] + '</th>'
+        + [0,1,2].map(function (j) { return '<td><input type="number" min="0" max="1" step="0.02" value="' + P[i][j].toFixed(2) + '" data-ti="' + i + '" data-tj="' + j + '" /></td>'; }).join('')
+        + '<td id="ts_' + i + '">' + s.toFixed(2) + '</td></tr>';
+    }
+    $('transInputs').innerHTML = html + '</tbody></table>';
+    $('transInputs').addEventListener('input', function (e) {
+      if (e.target.type !== 'number') return;
+      var i = Number(e.target.dataset.ti), j = Number(e.target.dataset.tj);
+      P[i][j] = Math.max(0, Math.min(1, Number(e.target.value) || 0));
+      var sum = P[i][0] + P[i][1] + P[i][2];
+      $('ts_' + i).textContent = sum.toFixed(2);
+      $('ts_' + i).className = Math.abs(sum - 1) < 1e-2 ? 'ok' : 'err';
+      recompute();
+    });
+  }
+
+  function matMul(A, B) {
+    var n = A.length, C = [];
+    for (var i = 0; i < n; i++) {
+      C.push(new Array(n).fill(0));
+      for (var j = 0; j < n; j++) for (var k = 0; k < n; k++) C[i][j] += A[i][k] * B[k][j];
+    }
+    return C;
+  }
+
+  function matPow(M, k) {
+    var res = [[1,0,0],[0,1,0],[0,0,1]];
+    for (var i = 0; i < k; i++) res = matMul(res, M);
+    return res;
+  }
+
+  var lastChol = null, lastQ = null;
+  function recompute() {
+    var chol = PFS.config.decomposeCholesky(R);
+    if (chol.ok) {
+      lastChol = chol.L;
+      var maxErr = 0;
+      for (var i = 0; i < 4; i++) for (var j = 0; j < 4; j++) {
+        var dot = 0; for (var k = 0; k < 4; k++) dot += chol.L[i][k] * chol.L[j][k];
+        maxErr = Math.max(maxErr, Math.abs(dot - R[i][j]));
+      }
+      $('cholStatus').innerHTML = '<span class="ok">✓ 양의 정부호(PD) 유효</span> · ||LL^T - R||∞ = ' + maxErr.toExponential(2);
+      var th = '<table><thead><tr><th>L</th><th>W</th><th>F</th><th>R</th><th>H</th></tr></thead><tbody>';
+      chol.L.forEach(function (row, rIdx) {
+        th += '<tr><th>' + NAMES[rIdx] + '</th>' + row.map(function (v) { return '<td>' + v.toFixed(4) + '</td>'; }).join('') + '</tr>';
+      });
+      $('cholTable').innerHTML = th + '</tbody></table>';
+    } else {
+      lastChol = null;
+      $('cholStatus').innerHTML = '<span class="err">✗ ' + chol.error + '</span>';
+      $('cholTable').innerHTML = '';
+    }
+
+    var pValid = PFS.config.validateTransitionMatrix(P);
+    if (!pValid.ok) {
+      lastQ = null;
+      $('ctmcStatus').innerHTML = '<span class="err">✗ ' + pValid.error + '</span>';
+      $('ctmcInfo').innerHTML = '';
+    } else {
+      var g = PFS.config.estimateGeneratorFromAnnual(P);
+      lastQ = g.Q;
+      var pi = PFS.config.computeStationaryDist(P);
+      var Pm = PFS.config.matrixExpUniformized(g.Q, 1 / 12);
+      var Py = PFS.config.matrixExpUniformized(g.Q, 1.0);
+      var Pm12 = matPow(Pm, 12);
+      var ckErr = 0;
+      for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) ckErr = Math.max(ckErr, Math.abs(Pm12[r][c] - Py[r][c]));
+      $('ctmcStatus').innerHTML = (g.validGenerator ? '<span class="ok">✓ 유효 CTMC 생성행렬(Q)</span>' : '<span class="warn">! 비대각 음수 투영 보정됨</span>')
+        + ' · CK오차 ||P_m^12 - P_y||∞ = ' + ckErr.toExponential(2);
+      var soj = [0,1,2].map(function (idx) { return g.Q[idx][idx] < -1e-6 ? (-1 / g.Q[idx][idx]).toFixed(2) + '년' : '∞'; });
+      $('ctmcInfo').innerHTML = '<table><thead><tr><th>국면</th><th>정상분포</th><th>평균 체류</th><th>Q 대각</th></tr></thead><tbody>'
+        + [0,1,2].map(function (idx) {
+          return '<tr><th>' + REG[idx] + '</th><td>' + (pi[idx]*100).toFixed(2) + '%</td><td>' + soj[idx] + '</td><td>' + g.Q[idx][idx].toFixed(4) + '</td></tr>';
+        }).join('') + '</tbody></table>';
+    }
+
+    $('snippetOut').textContent = 'var CORR_MATRIX = ' + JSON.stringify(R) + ';
+'
+      + 'var MACRO_TRANSITION = ' + JSON.stringify(P) + ';
+'
+      + (lastQ ? 'var MACRO_GENERATOR_Q = ' + JSON.stringify(lastQ) + ';' : '// 전이행렬 행 합계를 1.0으로 맞춰주세요.');
+  }
+
+  function runPreview() {
+    if (!lastChol || !lastQ) { $('previewMetrics').textContent = '유효한 PSD 상관행렬과 전이행렬이 필요합니다.'; return; }
+    var customCfg = Object.assign({}, PFS.config, { CORR_MATRIX: R, CORR_CHOLESKY: lastChol, MACRO_TRANSITION: P, MACRO_GENERATOR_Q: lastQ });
+    var eng = PFS.engine.factory(PFS.rng, customCfg);
+    var spec = eng.computeHorizonSpec(new Date(), 1825, 'year');
+    var lat = { inertia: 0.52, volatility: 0.48, momentum: 0.56, coupling: 0.50, slack: 0.55, sensitivity: 0.46, entropyHint: 0.50 };
+    var cmp = eng.runFastComparison(lat, spec, 20270101, 10000, { useAntithetic: true });
+    var bins = 36;
+    var sch = eng.buildStepSchedule(spec);
+    var part = eng.runRangeSync(lat, sch, 0, 10000, 20270101, -1, { useAntithetic: true });
+    var hist = eng.computeHistogram([part.scores], bins);
+    var maxC = 1; for (var i = 0; i < bins; i++) if (hist.bins[i] > maxC) maxC = hist.bins[i];
+    var W = 640, H = 120, pad = 16, bw = (W - pad * 2) / bins;
+    var rects = '';
+    for (var b = 0; b < bins; b++) {
+      var bh = Math.max(1, (hist.bins[b] / maxC) * (H - pad * 2));
+      rects += '<rect x="' + (pad + b * bw).toFixed(1) + '" y="' + (H - pad - bh).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="' + (b >= hist.modeBin - 1 && b <= hist.modeBin + 1 ? '#38bdf8' : '#334155') + '" />';
+    }
+    $('previewSvg').innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;background:#0f172a;border:1px solid #263449;border-radius:8px;display:block;">' + rects + '</svg>';
+    $('previewMetrics').textContent = 'P10=' + cmp.quantiles.p10 + ' · P50=' + cmp.quantiles.p50 + ' · P90=' + cmp.quantiles.p90
+      + ' · VaR95=' + cmp.riskMetrics.var95 + ' · CVaR95=' + cmp.riskMetrics.cvar95
+      + ' · 국면점유(확장/보합/둔화)=' + cmp.macroOccupancyPct.boom + '/' + cmp.macroOccupancyPct.normal + '/' + cmp.macroOccupancyPct.slowdown + '%';
+  }
+
+  $('previewBtn').addEventListener('click', runPreview);
+  $('resetBtn').addEventListener('click', function () {
+    R = PFS.config.CORR_MATRIX.map(function (r) { return r.slice(); });
+    P = PFS.config.MACRO_TRANSITION.map(function (r) { return r.slice(); });
+    renderCorrControls(); renderTransControls(); recompute();
+  });
+  $('exportBtn').addEventListener('click', function () {
+    PFS.storage.downloadJSON({ CORR_MATRIX: R, CORR_CHOLESKY: lastChol, MACRO_TRANSITION: P, MACRO_GENERATOR_Q: lastQ }, 'pfs_tuned_config_v4.json');
+  });
+
+  renderCorrControls(); renderTransControls(); recompute(); runPreview();
+})();
+</script>
+</body>
+</html>
